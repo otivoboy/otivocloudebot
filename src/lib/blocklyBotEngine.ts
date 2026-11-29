@@ -17,6 +17,7 @@ export interface BuilderTradeRecord {
   legIndex?: number;
   contractId: string;
   timestamp: string;
+  createdAt: number;
   referenceId: string;
   buyPrice: number;
   sellPrice: number;
@@ -25,7 +26,7 @@ export interface BuilderTradeRecord {
   entrySpot?: number | string;
   exitSpot?: number | string;
   barrier?: string | number;
-  status: 'won' | 'lost';
+  status: 'won' | 'lost' | 'pending';
   isVirtual?: boolean;
   symbol: string;
 }
@@ -259,6 +260,11 @@ class BotBuilderEngine extends SimpleEventEmitter {
     currentProfit: 0,
   };
 
+  public sessionStartTime = Date.now();
+  private cycleExecutedTrade = false;
+  private panelTpLimit = 0;
+  private panelSlLimit = 0;
+
   // Strategy runtime configuration state
   private stopFlag = false;
   private shouldTradeAgain = false;
@@ -267,16 +273,16 @@ class BotBuilderEngine extends SimpleEventEmitter {
   private market = 'synthetic_index';
   private submarket = 'random_index';
   private symbol = '1HZ10V';
-  private tradeTypeCat = 'digits';
-  private tradeType = 'matchdiff';
-  private contractType = 'DIGITDIFF';
+  private tradeTypeCat = 'callput';
+  private tradeType = 'callput';
+  private contractType = 'both';
   private candleInterval = 60;
   private restartOnError = true;
-  private restartBuySell = true;
+  private restartBuySell = false;
   private duration = 1;
   private durationUnit = 't';
-  private baseStake = 1;
-  private currentStake = 1;
+  private baseStake = 0.35;
+  private currentStake = 0.35;
   private prediction: number | string = 0;
   private prediction2: number | string = 4;
   private barrier: string | number = '';
@@ -433,7 +439,25 @@ class BotBuilderEngine extends SimpleEventEmitter {
     this.patchState({ overallTP: safe });
   }
 
+  setPanelLimits(takeProfit?: number, stopLoss?: number) {
+    if (takeProfit !== undefined) {
+      this.panelTpLimit = Math.max(0, Number(takeProfit) || 0);
+    }
+    if (stopLoss !== undefined) {
+      this.panelSlLimit = Math.max(0, Number(stopLoss) || 0);
+    }
+  }
+
+  getVirtualMode(): 'virtual' | 'real' {
+    return this.vtmMode;
+  }
+
+  isContinuousTradingActive(): boolean {
+    return Boolean(this.vtmConfig.continuousSwitch && this.vtmConfig.virtualLossesTarget > 0);
+  }
+
   resetStats() {
+    this.sessionStartTime = Date.now();
     this.lastContractResult = null;
     this.consecutiveLosses = 0;
     this.vtmConsecVirtualLosses = 0;
@@ -733,6 +757,7 @@ class BotBuilderEngine extends SimpleEventEmitter {
     strategyName?: string;
   }): Promise<void> {
     if (this.stopFlag) return;
+    this.cycleExecutedTrade = true;
 
     const isVirtual = this.shouldExecuteVirtually();
     const stake = Number(this.currentStake || this.baseStake || 1);
@@ -743,13 +768,6 @@ class BotBuilderEngine extends SimpleEventEmitter {
         ? this.multTakeProfit
         : undefined;
 
-    this.patchState({
-      botStatus: isVirtual ? 'Virtual Phase: Executing' : 'Attempting to Buy',
-      progress: 45,
-      isVirtualActive: isVirtual,
-      hasActiveContract: true,
-    });
-
     const pred =
       params.prediction !== undefined ? params.prediction : this.prediction;
     const pred2 =
@@ -759,122 +777,253 @@ class BotBuilderEngine extends SimpleEventEmitter {
         ? params.barrier
         : this.barrier;
 
-    // Non-blocking path if DURING_PURCHASE blocks are attached on single contracts
-    if (this.hasDuringPurchaseFn && this.duringPurchaseFn && !params.contractType2) {
-      const buyRes = await fetch('/api/bot-builder/buy', {
+    const nowMs = Date.now();
+    const ts = new Date(nowMs).toLocaleTimeString();
+    const pendingIds: string[] = [];
+    const pendingRows: BuilderTradeRecord[] = [];
+    const batchId = params.contractType2
+      ? `batch-${nowMs}-${Math.random().toString(36).slice(2, 6)}`
+      : undefined;
+
+    if (params.contractType2 && batchId) {
+      const id1 = `${batchId}-0`;
+      const id2 = `${batchId}-1`;
+      pendingIds.push(id1, id2);
+      pendingRows.push(
+        {
+          id: id1,
+          batchId,
+          legIndex: 0,
+          contractId: `PENDING-${id1}`,
+          timestamp: ts,
+          createdAt: nowMs,
+          referenceId: 'Pending...',
+          buyPrice: stake,
+          sellPrice: 0,
+          profit: 0,
+          contractType: params.contractType,
+          barrier: effBarrier,
+          status: 'pending',
+          isVirtual,
+          symbol: this.symbol,
+        },
+        {
+          id: id2,
+          batchId,
+          legIndex: 1,
+          contractId: `PENDING-${id2}`,
+          timestamp: ts,
+          createdAt: nowMs,
+          referenceId: 'Pending...',
+          buyPrice: stake,
+          sellPrice: 0,
+          profit: 0,
+          contractType: params.contractType2,
+          barrier: params.barrier2,
+          status: 'pending',
+          isVirtual,
+          symbol: this.symbol,
+        }
+      );
+    } else {
+      const pid = `pending-${nowMs}-${Math.random().toString(36).slice(2, 7)}`;
+      pendingIds.push(pid);
+      pendingRows.push({
+        id: pid,
+        contractId: `PENDING-${pid}`,
+        timestamp: ts,
+        createdAt: nowMs,
+        referenceId: 'Pending...',
+        buyPrice: stake,
+        sellPrice: 0,
+        profit: 0,
+        contractType: params.contractType,
+        barrier: effBarrier,
+        status: 'pending',
+        isVirtual,
+        symbol: this.symbol,
+      });
+    }
+
+    this.patchState({
+      botStatus: isVirtual ? 'Virtual Phase: Executing' : 'Attempting to Buy',
+      progress: 45,
+      isVirtualActive: isVirtual,
+      hasActiveContract: true,
+      trades: [...pendingRows, ...this.state.trades].slice(0, 300),
+    });
+
+    const removePendingRows = () => {
+      if (pendingIds.length === 0) return;
+      const pendingSet = new Set(pendingIds);
+      this.patchState({
+        hasActiveContract: false,
+        trades: this.state.trades.filter((t) => !(t.status === 'pending' && pendingSet.has(t.id))),
+      });
+    };
+
+    try {
+      // Non-blocking path if DURING_PURCHASE blocks are attached on single contracts
+      if (this.hasDuringPurchaseFn && this.duringPurchaseFn && !params.contractType2) {
+        const buyRes = await fetch('/api/bot-builder/buy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            symbol: this.symbol,
+            contractType: params.contractType,
+            tradeType: this.tradeType,
+            tradeTypeCat: this.tradeTypeCat,
+            stake,
+            duration: this.duration,
+            durationUnit: this.durationUnit,
+            prediction: pred,
+            barrier: effBarrier,
+            barrierType: this.barrierType,
+            growthRate: this.growthRate,
+            takeProfit: activeTP,
+            stopLoss: this.multStopLoss || undefined,
+            multiplier: this.multiplier,
+            isVirtual,
+          }),
+        });
+        const bought = await buyRes.json();
+        if (!buyRes.ok) {
+          throw new Error(bought.error || 'Failed to open contract');
+        }
+
+        this.activeOpenContract = bought;
+        const pid = pendingIds[0];
+        this.patchState({
+          botStatus: bought.isSold ? 'Settling Contract...' : 'Monitoring Open Contract',
+          progress: 65,
+          hasActiveContract: true,
+          trades: this.state.trades.map((t) =>
+            t.id === pid
+              ? {
+                  ...t,
+                  contractId: bought.contractId,
+                  referenceId: bought.contractId,
+                  buyPrice: Number(bought.buyPrice || stake),
+                  entrySpot: bought.entrySpot ?? t.entrySpot,
+                  exitSpot: bought.exitSpot ?? t.exitSpot,
+                  profit: Number(bought.profit ?? 0),
+                  sellPrice: Number(bought.sellPrice ?? 0),
+                }
+              : t
+          ),
+        });
+
+        const pollStart = Date.now();
+        while (!this.stopFlag && !this.activeOpenContract?.isSold && Date.now() - pollStart < 120_000) {
+          await this.duringPurchaseFn();
+          if (this.activeOpenContract?.isSold) {
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 450));
+          const statusRes = await fetch(
+            `/api/bot-builder/contract/${encodeURIComponent(bought.contractId)}`
+          );
+          if (statusRes.ok) {
+            const st = await statusRes.json();
+            this.activeOpenContract = {
+              ...bought,
+              ...st,
+            };
+            this.patchState({
+              trades: this.state.trades.map((t) =>
+                t.id === pid
+                  ? {
+                      ...t,
+                      entrySpot: st.entrySpot ?? t.entrySpot,
+                      exitSpot: st.exitSpot ?? t.exitSpot,
+                      profit: Number(st.profit ?? t.profit),
+                      sellPrice: Number(st.sellPrice ?? t.sellPrice),
+                    }
+                  : t
+              ),
+            });
+            if (st.isSold) {
+              break;
+            }
+          }
+        }
+
+        const finalStatus = this.activeOpenContract || bought;
+        const profit = Number(finalStatus.profit ?? 0);
+        const won = profit > 0;
+        const buyPrice = Number(bought.buyPrice || stake);
+        const payout = won ? Number((buyPrice + profit).toFixed(2)) : 0;
+        this.recordTradeSettlement({
+          won,
+          profit,
+          stake: buyPrice,
+          payout,
+          contractIds: [bought.contractId],
+          isVirtual,
+          entrySpot: finalStatus.entrySpot,
+          exitSpot: finalStatus.exitSpot,
+          contractType: params.contractType,
+          barrier1: effBarrier,
+          pendingIds,
+          batchId,
+        });
+        this.activeOpenContract = null;
+        return;
+      }
+
+      // Standard single or dual blocking execution
+      const res = await fetch('/api/bot-builder/trade', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           symbol: this.symbol,
           contractType: params.contractType,
+          contractType2: params.contractType2,
+          tradeType: this.tradeType,
+          tradeTypeCat: this.tradeTypeCat,
           stake,
           duration: this.duration,
           durationUnit: this.durationUnit,
           prediction: pred,
+          prediction2: pred2,
           barrier: effBarrier,
+          barrier2: params.barrier2,
           barrierType: this.barrierType,
           growthRate: this.growthRate,
           takeProfit: activeTP,
           stopLoss: this.multStopLoss || undefined,
           multiplier: this.multiplier,
           isVirtual,
+          strategyName: params.strategyName,
         }),
       });
-      const bought = await buyRes.json();
-      if (!buyRes.ok) {
-        throw new Error(bought.error || 'Failed to open contract');
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || 'Trade execution failed');
       }
 
-      this.activeOpenContract = bought;
-      this.patchState({
-        botStatus: 'Monitoring Open Contract',
-        progress: 65,
-        hasActiveContract: true,
-      });
-
-      const pollStart = Date.now();
-      while (!this.stopFlag && Date.now() - pollStart < 120_000) {
-        const statusRes = await fetch(`/api/bot-builder/contract/${encodeURIComponent(bought.contractId)}`);
-        if (statusRes.ok) {
-          const st = await statusRes.json();
-          this.activeOpenContract = {
-            ...bought,
-            ...st,
-          };
-          if (st.isSold) {
-            break;
-          }
-        }
-        await this.duringPurchaseFn();
-        if (this.activeOpenContract?.isSold) {
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 450));
-      }
-
-      const finalStatus = this.activeOpenContract || bought;
-      const profit = Number(finalStatus.profit ?? 0);
-      const won = profit > 0;
-      const payout = won ? Number((bought.buyPrice + profit).toFixed(2)) : 0;
       this.recordTradeSettlement({
-        won,
-        profit,
-        stake: Number(bought.buyPrice || stake),
-        payout,
-        contractIds: [bought.contractId],
-        isVirtual,
-        entrySpot: finalStatus.entrySpot,
-        exitSpot: finalStatus.exitSpot,
-        contractType: params.contractType,
-      });
-      this.activeOpenContract = null;
-      return;
-    }
-
-    // Standard single or dual blocking execution
-    const res = await fetch('/api/bot-builder/trade', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        symbol: this.symbol,
+        won: Boolean(result.won),
+        profit: Number(result.profit || 0),
+        stake: Number(result.stake || stake),
+        payout: Number(result.payout || 0),
+        contractIds: Array.isArray(result.contractIds) ? result.contractIds : [],
+        isVirtual: Boolean(result.isVirtual),
+        entrySpot: result.entrySpot,
+        exitSpot: result.exitSpot,
         contractType: params.contractType,
         contractType2: params.contractType2,
-        stake,
-        duration: this.duration,
-        durationUnit: this.durationUnit,
-        prediction: pred,
-        prediction2: pred2,
-        barrier: effBarrier,
+        barrier1: effBarrier,
         barrier2: params.barrier2,
-        barrierType: this.barrierType,
-        growthRate: this.growthRate,
-        takeProfit: activeTP,
-        stopLoss: this.multStopLoss || undefined,
-        multiplier: this.multiplier,
-        isVirtual,
-        strategyName: params.strategyName,
-      }),
-    });
-    const result = await res.json();
-    if (!res.ok) {
-      throw new Error(result.error || 'Trade execution failed');
+        legs: result.legs,
+        pendingIds,
+        batchId,
+      });
+    } catch (err) {
+      this.activeOpenContract = null;
+      removePendingRows();
+      throw err;
     }
-
-    this.recordTradeSettlement({
-      won: Boolean(result.won),
-      profit: Number(result.profit || 0),
-      stake: Number(result.stake || stake),
-      payout: Number(result.payout || 0),
-      contractIds: Array.isArray(result.contractIds) ? result.contractIds : [],
-      isVirtual: Boolean(result.isVirtual),
-      entrySpot: result.entrySpot,
-      exitSpot: result.exitSpot,
-      contractType: params.contractType,
-      contractType2: params.contractType2,
-      barrier1: effBarrier,
-      barrier2: params.barrier2,
-      legs: result.legs,
-    });
   }
 
   private recordTradeSettlement(data: {
@@ -891,6 +1040,8 @@ class BotBuilderEngine extends SimpleEventEmitter {
     barrier1?: string | number;
     barrier2?: string | number;
     legs?: number[];
+    pendingIds?: string[];
+    batchId?: string;
   }) {
     const cid = data.contractIds[0] || `CTR-${Date.now()}`;
     const sellPrice = data.won ? data.payout : 0;
@@ -913,20 +1064,23 @@ class BotBuilderEngine extends SimpleEventEmitter {
       legs: data.legs,
     };
 
-    const ts = new Date().toLocaleTimeString();
+    const nowMs = Date.now();
+    const ts = new Date(nowMs).toLocaleTimeString();
     const newRecords: BuilderTradeRecord[] = [];
     if (data.contractType2) {
-      const batchId = `batch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const batchId =
+        data.batchId || `batch-${nowMs}-${Math.random().toString(36).slice(2, 6)}`;
       const halfStake = Number((data.stake / 2).toFixed(2));
       const p1 = Number((data.legs?.[0] ?? profit / 2).toFixed(2));
       const p2 = Number((data.legs?.[1] ?? profit - p1).toFixed(2));
       newRecords.push(
         {
-          id: `${batchId}-0`,
+          id: data.pendingIds?.[0] || `${batchId}-0`,
           batchId,
           legIndex: 0,
           contractId: data.contractIds[0] || `${cid}-1`,
           timestamp: ts,
+          createdAt: nowMs,
           referenceId: data.contractIds[0] || `${cid}-1`,
           buyPrice: halfStake,
           sellPrice: p1 > 0 ? Number((halfStake + p1).toFixed(2)) : 0,
@@ -940,11 +1094,12 @@ class BotBuilderEngine extends SimpleEventEmitter {
           symbol: this.symbol,
         },
         {
-          id: `${batchId}-1`,
+          id: data.pendingIds?.[1] || `${batchId}-1`,
           batchId,
           legIndex: 1,
           contractId: data.contractIds[1] || `${cid}-2`,
           timestamp: ts,
+          createdAt: nowMs,
           referenceId: data.contractIds[1] || `${cid}-2`,
           buyPrice: halfStake,
           sellPrice: p2 > 0 ? Number((halfStake + p2).toFixed(2)) : 0,
@@ -960,9 +1115,10 @@ class BotBuilderEngine extends SimpleEventEmitter {
       );
     } else {
       newRecords.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        id: data.pendingIds?.[0] || `${nowMs}-${Math.random().toString(36).slice(2, 7)}`,
         contractId: cid,
         timestamp: ts,
+        createdAt: nowMs,
         referenceId: data.contractIds.join(', ') || cid,
         buyPrice: data.stake,
         sellPrice,
@@ -1011,9 +1167,12 @@ class BotBuilderEngine extends SimpleEventEmitter {
           totalProfit: Number((prevStats.totalProfit + profit).toFixed(2)),
         };
 
+    const pendingSet = new Set(data.pendingIds || []);
+    const remainingTrades = this.state.trades.filter((t) => !pendingSet.has(t.id));
+
     this.patchState({
       stats: nextStats,
-      trades: [...newRecords, ...this.state.trades].slice(0, 300),
+      trades: [...newRecords, ...remainingTrades].slice(0, 300),
       totalTradesCount: data.isVirtual
         ? this.state.totalTradesCount
         : this.state.totalTradesCount + 1,
@@ -1559,6 +1718,7 @@ class BotBuilderEngine extends SimpleEventEmitter {
       getTotalWin: () => Number(self.state.stats.contractsWon || 0),
       getTotalLoss: () => Number(self.state.stats.contractsLost || 0),
       getConsecutiveLosses: () => self.consecutiveLosses,
+      getVirtualMode: () => self.vtmMode,
       getPayout: async (type?: string) => {
         try {
           const res = await fetch('/api/bot-builder/proposal', {
@@ -1567,6 +1727,8 @@ class BotBuilderEngine extends SimpleEventEmitter {
             body: JSON.stringify({
               symbol: self.symbol,
               contractType: type || self.contractType || 'CALL',
+              tradeType: self.tradeType,
+              tradeTypeCat: self.tradeTypeCat,
               stake: self.currentStake || self.baseStake || 1,
               duration: self.duration,
               durationUnit: self.durationUnit,
@@ -1893,80 +2055,106 @@ class BotBuilderEngine extends SimpleEventEmitter {
       this.hasDuringPurchaseFn = Boolean(hooks.DURING_PURCHASE);
       this.duringPurchaseFn = hooks.DURING_PURCHASE;
 
+      const hasPurchaseInstruction = code.includes('Bot.purchase');
+
       // Main strategy loop
       while (!this.stopFlag) {
-        this.shouldTradeAgain = false;
+        try {
+          this.shouldTradeAgain = false;
+          this.cycleExecutedTrade = false;
 
-        if (hooks.TRADE_OPTIONS) {
-          await hooks.TRADE_OPTIONS();
-        }
-        if (this.stopFlag) break;
+          if (hooks.TRADE_OPTIONS) {
+            await hooks.TRADE_OPTIONS();
+          }
+          if (this.stopFlag) break;
 
-        if (hooks.TICK_ANALYSIS) {
-          this.patchState({ botStatus: 'Running Market Analysis', progress: 25 });
-          await hooks.TICK_ANALYSIS();
-        }
-        if (this.stopFlag) break;
+          if (hooks.TICK_ANALYSIS) {
+            this.patchState({ botStatus: 'Running Market Analysis', progress: 25 });
+            await hooks.TICK_ANALYSIS();
+          }
+          if (this.stopFlag) break;
 
-        if (hooks.BEFORE_PURCHASE) {
-          const prevRuns = this.state.stats.noOfRuns;
-          const prevV = this.state.virtualLossesCount;
-          await hooks.BEFORE_PURCHASE();
-          void prevRuns;
-          void prevV;
-        }
-        if (this.stopFlag) break;
+          if (hooks.BEFORE_PURCHASE) {
+            await hooks.BEFORE_PURCHASE();
+          }
+          if (this.stopFlag) break;
 
-        if (hooks.AFTER_PURCHASE) {
-          await hooks.AFTER_PURCHASE();
-        }
+          if (!this.cycleExecutedTrade) {
+            if (hasPurchaseInstruction) {
+              this.patchState({ botStatus: 'Waiting for Signal...', progress: 20 });
+              await new Promise((r) => setTimeout(r, 650));
+              await this.ensureTicks();
+              continue;
+            }
+            break;
+          }
 
-        // Check run count / TP / SL limits
-        if (this.maxRuns > 0 && this.state.stats.noOfRuns >= this.maxRuns) {
-          this.addJournal('info', `Max runs (${this.maxRuns}) completed.`);
+          if (hooks.AFTER_PURCHASE) {
+            await hooks.AFTER_PURCHASE();
+          }
+
+          const effectiveTP = this.tpLimit > 0 ? this.tpLimit : this.panelTpLimit;
+          const effectiveSL = this.slLimit > 0 ? this.slLimit : this.panelSlLimit;
+
+          // Check run count / TP / SL limits
+          if (this.maxRuns > 0 && this.state.stats.noOfRuns >= this.maxRuns) {
+            this.addJournal('info', `Max runs (${this.maxRuns}) completed.`);
+            this.stopFlag = true;
+            break;
+          }
+          if (effectiveTP > 0 && this.state.stats.totalProfit >= effectiveTP) {
+            this.addJournal('success', `Take Profit target ($${effectiveTP.toFixed(2)}) reached!`);
+            this.emit('tp_reached', this.state.stats.totalProfit);
+            this.stopFlag = true;
+            break;
+          }
+          if (effectiveSL > 0 && this.state.stats.totalProfit <= -Math.abs(effectiveSL)) {
+            this.addJournal('error', `Stop Loss limit (-$${Math.abs(effectiveSL).toFixed(2)}) reached!`);
+            this.emit('sl_reached', this.state.stats.totalProfit);
+            this.stopFlag = true;
+            break;
+          }
+          if (
+            this.state.isAutoRestartAfterTPEnabled &&
+            this.state.overallTP > 0 &&
+            this.state.currentProfit >= this.state.overallTP
+          ) {
+            this.addJournal(
+              'success',
+              `Overall Take Profit (+$${this.state.overallTP.toFixed(2)}) reached!`
+            );
+            this.emit('tp_reached', this.state.currentProfit);
+            this.stopFlag = true;
+            break;
+          }
+
+          if (!this.shouldTradeAgain) {
+            break;
+          }
+
+          // Small tick pacing between cycles
+          await new Promise((r) => setTimeout(r, 250));
+        } catch (err: any) {
+          const msg = err?.message || 'Bot runtime error';
+          this.addJournal('error', `Bot error: ${msg}`);
+          if (msg.toLowerCase().includes('insufficient') || msg.toLowerCase().includes('balance')) {
+            this.emit('insufficient_balance', msg);
+            this.stopFlag = true;
+            break;
+          }
+          if (this.restartOnError && !this.stopFlag) {
+            this.addJournal('warn', 'Restart-on-error active — pausing 3s.');
+            this.patchState({ botStatus: 'Retrying after error...', progress: 15 });
+            await new Promise((r) => setTimeout(r, 3000));
+            continue;
+          }
           this.stopFlag = true;
           break;
         }
-        if (this.tpLimit > 0 && this.state.stats.totalProfit >= this.tpLimit) {
-          this.addJournal('success', `Take Profit target ($${this.tpLimit.toFixed(2)}) reached!`);
-          this.emit('tp_reached', this.state.stats.totalProfit);
-          this.stopFlag = true;
-          break;
-        }
-        if (this.slLimit > 0 && this.state.stats.totalProfit <= -Math.abs(this.slLimit)) {
-          this.addJournal('error', `Stop Loss limit (-$${Math.abs(this.slLimit).toFixed(2)}) reached!`);
-          this.emit('sl_reached', this.state.stats.totalProfit);
-          this.stopFlag = true;
-          break;
-        }
-        if (
-          this.state.isAutoRestartAfterTPEnabled &&
-          this.state.overallTP > 0 &&
-          this.state.currentProfit >= this.state.overallTP
-        ) {
-          this.addJournal(
-            'success',
-            `Overall Take Profit (+$${this.state.overallTP.toFixed(2)}) reached!`
-          );
-          this.emit('tp_reached', this.state.currentProfit);
-          this.stopFlag = true;
-          break;
-        }
-
-        if (!this.shouldTradeAgain) {
-          break;
-        }
-
-        // Small tick pacing between cycles
-        await new Promise((r) => setTimeout(r, 250));
       }
     } catch (err: any) {
-      const msg = err?.message || 'Bot runtime error';
+      const msg = err?.message || 'Bot compilation/runtime error';
       this.addJournal('error', `Bot error: ${msg}`);
-      if (this.restartOnError && !this.stopFlag) {
-        this.addJournal('warn', 'Restart-on-error active — pausing 3s.');
-        await new Promise((r) => setTimeout(r, 3000));
-      }
     } finally {
       this.activeOpenContract = null;
       this.patchState({
@@ -1974,7 +2162,7 @@ class BotBuilderEngine extends SimpleEventEmitter {
         hasActiveContract: false,
         isVirtualActive: false,
         progress: 0,
-        botStatus: this.stopFlag ? 'Bot stopped' : 'Bot completed',
+        botStatus: 'Bot is not running',
       });
       this.addJournal('info', 'Bot stopped.');
       this.emit('stopped');

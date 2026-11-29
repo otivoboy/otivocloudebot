@@ -492,6 +492,7 @@ export class DerivBotEngine {
       currentSpot?: number;
       isVirtual: boolean;
       subId?: string;
+      updatedAt?: number;
     }
   >();
 
@@ -6148,6 +6149,8 @@ export class DerivBotEngine {
   private buildBotBuilderProposal(params: {
     symbol: string;
     contractType: string;
+    tradeType?: string;
+    tradeTypeCat?: string;
     stake: number;
     currency: string;
     authMode: AuthMode;
@@ -6162,7 +6165,29 @@ export class DerivBotEngine {
     stopLoss?: number;
     multiplier?: number;
   }): Record<string, unknown> {
-    const ctype = String(params.contractType || 'CALL').toUpperCase();
+    const rawCtype = String(params.contractType || 'CALL').toUpperCase();
+    const tradeType = String(params.tradeType || '').toLowerCase();
+    const ctype =
+      rawCtype === 'RISE'
+        ? 'CALL'
+        : rawCtype === 'FALL'
+        ? 'PUT'
+        : rawCtype === 'HIGHER'
+        ? params.authMode === 'pat'
+          ? 'HIGHER'
+          : 'CALL'
+        : rawCtype === 'LOWER'
+        ? params.authMode === 'pat'
+          ? 'LOWER'
+          : 'PUT'
+        : rawCtype === 'DIGITDIFFER'
+        ? 'DIGITDIFF'
+        : rawCtype === 'ONLYUPS'
+        ? 'RUNHIGH'
+        : rawCtype === 'ONLYDOWNS'
+        ? 'RUNLOW'
+        : rawCtype;
+
     const symbolKey = params.authMode === 'pat' ? 'underlying_symbol' : 'symbol';
     const req: Record<string, unknown> = {
       proposal: 1,
@@ -6190,14 +6215,47 @@ export class DerivBotEngine {
       return req;
     }
 
-    req.duration = Math.max(1, Math.round(Number(params.duration ?? 1)));
-    req.duration_unit = String(params.durationUnit || 't');
+    const durationUnit = String(params.durationUnit || 't');
+    let duration = Math.max(1, Math.round(Number(params.duration ?? 1)));
+    const isRiseFallOnly =
+      (rawCtype === 'RISE' || rawCtype === 'FALL' || ctype === 'CALL' || ctype === 'PUT' || ctype === 'CALLE' || ctype === 'PUTE') &&
+      rawCtype !== 'HIGHER' &&
+      rawCtype !== 'LOWER' &&
+      tradeType !== 'higherlower' &&
+      tradeType !== 'touchnotouch' &&
+      tradeType !== 'staysinout' &&
+      tradeType !== 'endsinout';
+
+    req.duration = duration;
+    req.duration_unit = durationUnit;
 
     if (['DIGITDIFF', 'DIGITMATCH', 'DIGITOVER', 'DIGITUNDER'].includes(ctype)) {
       const predNum = Number(params.prediction ?? params.barrier ?? 0);
       req.barrier = String(Math.max(0, Math.min(9, Math.round(Number.isFinite(predNum) ? predNum : 0))));
-    } else if (params.barrier !== undefined && params.barrier !== null && String(params.barrier) !== '') {
-      req.barrier = String(params.barrier);
+    } else if (
+      !isRiseFallOnly &&
+      params.barrier !== undefined &&
+      params.barrier !== null &&
+      String(params.barrier) !== ''
+    ) {
+      let bStr = String(params.barrier).trim();
+      if (
+        (params.barrierType === 'offset_plus' || !params.barrierType) &&
+        !bStr.startsWith('+') &&
+        !bStr.startsWith('-') &&
+        Number.isFinite(Number(bStr)) &&
+        (rawCtype === 'HIGHER' || rawCtype === 'LOWER' || tradeType === 'higherlower')
+      ) {
+        bStr = rawCtype === 'LOWER' ? `-${Math.abs(Number(bStr))}` : `+${Math.abs(Number(bStr))}`;
+      } else if (
+        params.barrierType === 'offset_minus' &&
+        !bStr.startsWith('+') &&
+        !bStr.startsWith('-') &&
+        Number.isFinite(Number(bStr))
+      ) {
+        bStr = `-${Math.abs(Number(bStr))}`;
+      }
+      req.barrier = bStr;
       if (params.barrier2 !== undefined && params.barrier2 !== null && String(params.barrier2) !== '') {
         req.barrier2 = String(params.barrier2);
       }
@@ -6209,6 +6267,8 @@ export class DerivBotEngine {
   async getBotBuilderProposalQuote(params: {
     symbol: string;
     contractType: string;
+    tradeType?: string;
+    tradeTypeCat?: string;
     stake: number;
     duration?: number;
     durationUnit?: string;
@@ -6224,6 +6284,8 @@ export class DerivBotEngine {
     const req = this.buildBotBuilderProposal({
       symbol: params.symbol,
       contractType: params.contractType,
+      tradeType: params.tradeType,
+      tradeTypeCat: params.tradeTypeCat,
       stake,
       currency,
       authMode,
@@ -6247,6 +6309,8 @@ export class DerivBotEngine {
     symbol: string;
     contractType: string;
     contractType2?: string;
+    tradeType?: string;
+    tradeTypeCat?: string;
     stake: number;
     duration?: number;
     durationUnit?: string;
@@ -6348,7 +6412,7 @@ export class DerivBotEngine {
         preUnsub();
       }
     } else {
-      const req = this.buildBotBuilderProposal({
+      let req = this.buildBotBuilderProposal({
         ...params,
         symbol,
         contractType: ctype1,
@@ -6356,16 +6420,39 @@ export class DerivBotEngine {
         currency,
         authMode,
       });
-      const res = await this.buyAndTrackSingleContract(
-        activeConn,
-        req,
-        stake,
-        authMode,
-        ensureTargetConn,
-        (purchasedIds) => {
-          cids = purchasedIds;
+      let res;
+      try {
+        res = await this.buyAndTrackSingleContract(
+          activeConn,
+          req,
+          stake,
+          authMode,
+          ensureTargetConn,
+          (purchasedIds) => {
+            cids = purchasedIds;
+          }
+        );
+      } catch (err: any) {
+        const msg = String(err?.message || '').toLowerCase();
+        if (
+          (req.duration_unit === 't' && Number(req.duration) < 5) &&
+          (msg.includes('duration') || msg.includes('ticks') || msg.includes('5'))
+        ) {
+          req = { ...req, duration: 5 };
+          res = await this.buyAndTrackSingleContract(
+            activeConn,
+            req,
+            stake,
+            authMode,
+            ensureTargetConn,
+            (purchasedIds) => {
+              cids = purchasedIds;
+            }
+          );
+        } else {
+          throw err;
         }
-      );
+      }
       cids = res.contractIds;
       profit = Number(res.profit.toFixed(2));
       entrySpot = res.entrySpot;
@@ -6442,6 +6529,8 @@ export class DerivBotEngine {
   async buyBotBuilderContract(params: {
     symbol: string;
     contractType: string;
+    tradeType?: string;
+    tradeTypeCat?: string;
     stake: number;
     duration?: number;
     durationUnit?: string;
@@ -6462,6 +6551,8 @@ export class DerivBotEngine {
     isSold: boolean;
     profit: number;
     entrySpot?: number;
+    exitSpot?: number;
+    sellPrice?: number;
   }> {
     const isVirtual = Boolean(params.isVirtual);
     const conn = isVirtual ? await this.ensureVirtualConn() : await this.ensureAccountConn();
@@ -6473,13 +6564,24 @@ export class DerivBotEngine {
       : this.account!.currency || 'USD';
     const stake = Math.max(0.35, Number(params.stake) || 1);
 
-    const req = this.buildBotBuilderProposal({
+    let req = this.buildBotBuilderProposal({
       ...params,
       stake,
       currency,
       authMode,
     });
-    const propRes = await conn.request(req);
+    let propRes = await conn.request(req);
+    if (propRes.error) {
+      const msg = String(propRes.error.message || '').toLowerCase();
+      if (
+        req.duration_unit === 't' &&
+        Number(req.duration) < 5 &&
+        (msg.includes('duration') || msg.includes('ticks') || msg.includes('5'))
+      ) {
+        req = { ...req, duration: 5 };
+        propRes = await conn.request(req);
+      }
+    }
     if (propRes.error) throw new Error(propRes.error.message || 'Proposal failed.');
 
     const buyRes = await conn.request({ buy: propRes.proposal.id, price: stake });
@@ -6500,6 +6602,7 @@ export class DerivBotEngine {
       currentSpot?: number;
       isVirtual: boolean;
       subId?: string;
+      updatedAt?: number;
     } = {
       contractId,
       buyPrice,
@@ -6508,12 +6611,12 @@ export class DerivBotEngine {
       isValidToSell: false,
       isSold: false,
       isVirtual,
+      updatedAt: Date.now(),
     };
     this.botBuilderContracts.set(contractId, entry);
     this.lastContractActivityAt = Date.now();
 
-    const unsub = conn.onMessage((msg) => {
-      const poc = msg?.proposal_open_contract;
+    const applyPoc = (poc: any) => {
       if (!poc || String(poc.contract_id) !== contractId) return;
       this.lastContractActivityAt = Date.now();
       const cur = this.botBuilderContracts.get(contractId) || entry;
@@ -6526,9 +6629,15 @@ export class DerivBotEngine {
         entrySpot: extractPocEntrySpot(poc) ?? cur.entrySpot,
         exitSpot: extractPocExitSpot(poc, cur.currentSpot) ?? cur.exitSpot,
         currentSpot: parseSpotNumber(poc.current_spot) ?? cur.currentSpot,
+        updatedAt: Date.now(),
       };
       this.botBuilderContracts.set(contractId, updated);
-      if (updated.isSold) {
+      return updated;
+    };
+
+    const unsub = conn.onMessage((msg) => {
+      const updated = applyPoc(msg?.proposal_open_contract);
+      if (updated?.isSold) {
         unsub();
         if (updated.subId) {
           conn.sendFireAndForget({ forget: updated.subId });
@@ -6543,23 +6652,66 @@ export class DerivBotEngine {
         subscribe: 1,
       })
       .catch(() => null);
+    if (subRes?.proposal_open_contract) {
+      applyPoc(subRes.proposal_open_contract);
+    }
     if (subRes?.subscription?.id) {
       const cur = this.botBuilderContracts.get(contractId);
-      if (cur) cur.subId = String(subRes.subscription.id);
+      if (cur) {
+        cur.subId = String(subRes.subscription.id);
+        if (cur.isSold) {
+          unsub();
+          conn.sendFireAndForget({ forget: cur.subId });
+        }
+      }
     }
 
+    const latest = this.botBuilderContracts.get(contractId) || entry;
     return {
       contractId,
       buyPrice,
-      askPrice: entry.askPrice,
-      isValidToSell: entry.isValidToSell,
-      isSold: entry.isSold,
-      profit: entry.profit,
+      askPrice: latest.askPrice,
+      isValidToSell: latest.isValidToSell,
+      isSold: latest.isSold,
+      profit: latest.profit,
+      entrySpot: latest.entrySpot,
+      exitSpot: latest.exitSpot,
+      sellPrice: latest.sellPrice,
     };
   }
 
-  getBotBuilderContractStatus(id: string) {
-    return this.botBuilderContracts.get(String(id)) ?? null;
+  async getBotBuilderContractStatus(id: string) {
+    const cid = String(id);
+    const tracked = this.botBuilderContracts.get(cid);
+    if (!tracked) return null;
+    if (!tracked.isSold && Date.now() - (tracked.updatedAt ?? 0) > 1800) {
+      try {
+        const conn = tracked.isVirtual ? await this.ensureVirtualConn() : await this.ensureAccountConn();
+        const res = await conn.request({
+          proposal_open_contract: 1,
+          contract_id: Number(cid) || cid,
+        });
+        const poc = res?.proposal_open_contract;
+        if (poc && String(poc.contract_id) === cid) {
+          const updated = {
+            ...tracked,
+            profit: Number(poc.profit ?? tracked.profit),
+            isValidToSell: Boolean(poc.is_valid_to_sell),
+            isSold: Boolean(poc.is_sold),
+            sellPrice: poc.sell_price !== undefined ? Number(poc.sell_price) : tracked.sellPrice,
+            entrySpot: extractPocEntrySpot(poc) ?? tracked.entrySpot,
+            exitSpot: extractPocExitSpot(poc, tracked.currentSpot) ?? tracked.exitSpot,
+            currentSpot: parseSpotNumber(poc.current_spot) ?? tracked.currentSpot,
+            updatedAt: Date.now(),
+          };
+          this.botBuilderContracts.set(cid, updated);
+          return updated;
+        }
+      } catch {
+        // return last known state
+      }
+    }
+    return tracked;
   }
 
   async sellBotBuilderContract(contractId: string): Promise<{

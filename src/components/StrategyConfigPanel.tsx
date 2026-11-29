@@ -65,6 +65,7 @@ interface StrategyConfigPanelProps {
   actionError: string | null;
   hasVirtualToken: boolean;
   ticks?: TickPoint[];
+  middleTopSlot?: React.ReactNode;
 }
 
 export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
@@ -76,6 +77,7 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
   actionError,
   hasVirtualToken,
   ticks = [],
+  middleTopSlot,
 }) => {
   const [saveOpen, setSaveOpen] = useState(false);
   const [strategyName, setStrategyName] = useState('');
@@ -443,8 +445,8 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
     }
   };
 
-  return (
-    <aside className="rounded-xl border border-[#1F2937] bg-[#111827] flex flex-col">
+  const headerSection = (
+    <>
       <div className="flex items-center justify-between border-b border-[#1F2937] px-5 py-4">
         <h2 className="text-sm font-semibold text-white">Strategy Configuration</h2>
         <button
@@ -483,10 +485,12 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
           {saveErr && <p className="text-xs text-red-400">{saveErr}</p>}
         </form>
       )}
+    </>
+  );
 
-      <div className="p-5 space-y-5 flex-1">
-        {/* Market & Execution */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+  const marketExecutionSection = (
+    /* Market & Execution */
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
           <div>
             <label htmlFor="market-select" className="block text-xs font-medium text-slate-400 mb-1.5">
               {settings.marketSwitchMode && settings.marketSwitchMode !== 'off'
@@ -725,11 +729,12 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
             </p>
           </div>
         </div>
+  );
 
-        <hr className="border-[#1F2937]" />
-
-        {/* Trading Mode & Contract Types */}
-        <div className="space-y-3">
+  const contractModeSection = (
+    <div className="space-y-4">
+      {/* Trading Mode & Contract Types */}
+      <div className="space-y-3">
           <div className="space-y-1.5">
             <span className="block text-xs font-medium text-slate-400">Trading Mode</span>
             <div className="grid grid-cols-3 gap-1 rounded-lg border border-[#1F2937] bg-[#0B0F17] p-1">
@@ -774,7 +779,7 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
 
           {settings.mode === 'single' ? (
             <div className="space-y-1.5">
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 gap-1.5">
                 {(everyTick ? EVERY_TICK_SUPPORTED_TYPES : ALL_TRADE_TYPES).map((t) => {
                   const active = settings.types[0] === t;
                   return (
@@ -784,10 +789,10 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
                       disabled={isRunning}
                       onClick={() => handleSelectSingleType(t)}
                       className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap truncate touch-manipulation disabled:opacity-35 disabled:cursor-not-allowed ${
-                        t === 'Dual Only Ups/Downs' ||
-                        t === 'Accumulator' ||
-                        (everyTick && t === 'Dual O5/U4')
-                          ? 'col-span-2'
+                        t === 'Dual Only Ups/Downs' || (everyTick && t === 'Dual O5/U4')
+                          ? 'col-span-full'
+                          : t === 'Accumulator'
+                          ? 'col-span-2 sm:col-span-1 lg:col-span-2 xl:col-span-1'
                           : ''
                       } ${
                         active
@@ -1626,11 +1631,12 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
           )}
         </div>
         )}
+    </div>
+  );
 
-        <hr className="border-[#1F2937]" />
-
-        {/* Stake & Duration */}
-        <div className="grid grid-cols-2 gap-3">
+  const stakeDurationSection = (
+    /* Stake & Duration */
+    <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="stake-input" className="block text-xs font-medium text-slate-400 mb-1.5">
               {fixedMart ? 'Stake (Fixed #1)' : 'Stake'} {hasDual ? '(per leg)' : ''}
@@ -1670,11 +1676,14 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
               Accumulator uses limit TP
             </div>
           )}
-        </div>
+    </div>
+  );
 
-        {/* Martingale */}
-        <div className="space-y-3 border-t border-[#1F2937] pt-4">
-          <div className={`space-y-3 transition-opacity ${fixedMart ? 'opacity-50' : ''}`}>
+  const martingaleRiskSection = (
+    <div className="space-y-4">
+      {/* Martingale */}
+      <div className="space-y-3">
+        <div className={`space-y-3 transition-opacity ${fixedMart ? 'opacity-50' : ''}`}>
             <label
               className={`flex items-center justify-between ${
                 isRunning || isDualSync || fixedMart ? 'cursor-not-allowed' : 'cursor-pointer'
@@ -2100,7 +2109,7 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
                 <span className="block text-[11px] font-medium text-slate-300 mb-1.5">
                   Select Recovery Contract
                 </span>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 gap-1.5">
                   {(everyTick ? EVERY_TICK_SUPPORTED_TYPES : ALL_TRADE_TYPES).map((t) => {
                     const active = recoveryType === t;
                     return (
@@ -2110,10 +2119,10 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
                         disabled={isRunning}
                         onClick={() => update({ recoveryType: t })}
                         className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap truncate touch-manipulation disabled:opacity-35 ${
-                          t === 'Dual Only Ups/Downs' ||
-                          t === 'Accumulator' ||
-                          (everyTick && t === 'Dual O5/U4')
-                            ? 'col-span-2'
+                          t === 'Dual Only Ups/Downs' || (everyTick && t === 'Dual O5/U4')
+                            ? 'col-span-full'
+                            : t === 'Accumulator'
+                            ? 'col-span-2 sm:col-span-1 lg:col-span-2 xl:col-span-1'
                             : ''
                         } ${
                           active
@@ -2669,9 +2678,13 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
             )}
           </div>
         )}
+    </div>
+  );
 
-        {/* Take Profit & Stop Loss */}
-        <div className="grid grid-cols-2 gap-3 border-t border-[#1F2937] pt-4">
+  const tpSlSection = (
+    <>
+      {/* Take Profit & Stop Loss */}
+      <div className="grid grid-cols-2 gap-3 border-t border-[#1F2937] pt-4">
           <div>
             <label htmlFor="tp-input" className="block text-xs font-medium text-slate-400 mb-1.5">
               Take Profit
@@ -2702,13 +2715,74 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
               className="w-full rounded-lg border border-[#1F2937] bg-[#0B0F17] px-3 py-2 font-mono text-sm text-red-400 tabular-nums focus:border-blue-500 focus:outline-none"
             />
           </div>
-        </div>
+      </div>
 
-        {actionError && (
-          <div className="rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-xs text-red-300">
-            {actionError}
+      {actionError && (
+        <div className="rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-xs text-red-300">
+          {actionError}
+        </div>
+      )}
+    </>
+  );
+
+  if (middleTopSlot) {
+    return (
+      <div className="flex flex-col lg:flex-row items-start gap-5">
+        <aside className="w-full lg:w-[340px] xl:w-[360px] shrink-0 rounded-xl border border-[#1F2937] bg-[#111827] flex flex-col">
+          {headerSection}
+          <div className="p-5 space-y-5 flex-1">
+            {marketExecutionSection}
+            <div className="border-t border-[#1F2937] pt-4 space-y-4">
+              {stakeDurationSection}
+              {tpSlSection}
+            </div>
           </div>
-        )}
+        </aside>
+
+        <div className="flex-1 min-w-0 w-full space-y-5">
+          {middleTopSlot}
+
+          <div className="grid grid-cols-1 2xl:grid-cols-2 gap-5 items-start">
+            <section className="rounded-xl border border-[#1F2937] bg-[#111827] flex flex-col">
+              <div className="flex items-center justify-between border-b border-[#1F2937] px-5 py-3.5">
+                <h3 className="text-sm font-semibold text-white">Contract &amp; Signal Setup</h3>
+                <span className="font-mono text-[11px] text-slate-400 capitalize">
+                  {settings.mode.replace('_', ' ')}
+                </span>
+              </div>
+              <div className="p-5">{contractModeSection}</div>
+            </section>
+
+            <section className="rounded-xl border border-[#1F2937] bg-[#111827] flex flex-col">
+              <div className="flex items-center justify-between border-b border-[#1F2937] px-5 py-3.5">
+                <h3 className="text-sm font-semibold text-white">Martingale &amp; Risk Management</h3>
+                <span className="font-mono text-[11px] text-slate-400">
+                  {fixedMart
+                    ? 'Fixed Sequence'
+                    : settings.mart || isDualSync
+                    ? `${settings.mult}x Martingale`
+                    : 'Flat Stake'}
+                </span>
+              </div>
+              <div className="p-5">{martingaleRiskSection}</div>
+            </section>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <aside className="rounded-xl border border-[#1F2937] bg-[#111827] flex flex-col">
+      {headerSection}
+      <div className="p-5 space-y-5 flex-1">
+        {marketExecutionSection}
+        <hr className="border-[#1F2937]" />
+        {contractModeSection}
+        <hr className="border-[#1F2937]" />
+        {stakeDurationSection}
+        <div className="border-t border-[#1F2937] pt-4">{martingaleRiskSection}</div>
+        {tpSlSection}
       </div>
     </aside>
   );

@@ -2,43 +2,37 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as Blockly from 'blockly';
 import 'blockly/blocks';
 import { javascriptGenerator, Order } from 'blockly/javascript';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
-  AlarmClock,
-  ArrowRight,
-  BarChart3,
   Bell,
-  Blocks,
-  BookmarkPlus,
-  ChevronLeft,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
-  Code2,
+  Compass,
   Download,
-  FileCode2,
-  FileUp,
   FolderOpen,
   HelpCircle,
+  Layers,
+  Layout,
   LayoutGrid,
-  Minimize2,
-  Maximize2,
-  PanelRightClose,
-  PanelRightOpen,
+  LineChart,
+  Minus,
+  Monitor,
+  Package,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Save,
   Search,
-  Sparkles,
   Square,
+  Target,
   Trash2,
-  Upload,
-  Wallet,
   X,
   Zap,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import {
   AccountInfo,
@@ -75,9 +69,11 @@ import {
   getAllMarketDifferSignals,
   getStoredTicksForMarket,
 } from '../lib/analysisSignalBridge';
+import { cn } from '../lib/utils';
 import { ContractIcon, MarketLogo } from '../components/ContractIcons';
+import AIAssistant from '../components/AIAssistant';
 
-interface BotBuilderPageProps {
+export interface BotBuilderPageProps {
   connected: boolean;
   account?: AccountInfo | null;
   hasVirtualToken: boolean;
@@ -93,61 +89,15 @@ interface BotBuilderPageProps {
   onSaveStrategy: (name: string, settings: BotSettings) => Promise<void>;
 }
 
-interface BuilderAlarm {
+type RunPanelTab = 'summary' | 'analysis' | 'transactions' | 'journal';
+
+interface BotBuilderAlarm {
   id: string;
   time: string;
   label: string;
-  days: number[];
   enabled: boolean;
+  triggeredToday?: string;
 }
-
-type RunPanelTab = 'summary' | 'transactions' | 'journal' | 'analysis';
-
-const ALARM_STORAGE_KEY = 'otivo_builder_alarms_v1';
-const AUTO_RESET_STOP_KEY = 'otivo_builder_auto_reset_stop';
-
-const TOOLBOX_CATEGORIES: Array<{
-  index: number;
-  name: string;
-  color: string;
-  shortLabel: string;
-}> = [
-  { index: 0, name: 'Trade parameters', color: '#ffc107', shortLabel: 'Trade Params' },
-  { index: 1, name: 'Purchase conditions', color: '#4caf50', shortLabel: 'Purchase' },
-  { index: 2, name: 'Sell conditions (optional)', color: '#f44336', shortLabel: 'Sell Conds' },
-  { index: 3, name: 'Restart trading conditions', color: '#2196f3', shortLabel: 'Restart' },
-  { index: 4, name: 'Analysis', color: '#9c27b0', shortLabel: 'Analysis' },
-  { index: 5, name: 'Indicators', color: '#ab47bc', shortLabel: 'Indicators' },
-  { index: 6, name: 'Utility', color: '#66bb6a', shortLabel: 'Utility' },
-  { index: 7, name: 'Logic', color: '#334771', shortLabel: 'Logic' },
-  { index: 8, name: 'Math', color: '#3f51b5', shortLabel: 'Math' },
-  { index: 9, name: 'Text', color: '#26a69a', shortLabel: 'Text' },
-  { index: 10, name: 'Lists', color: '#7e57c2', shortLabel: 'Lists' },
-  { index: 11, name: 'Variables', color: '#ec407a', shortLabel: 'Variables' },
-  { index: 12, name: 'Loops', color: '#43a047', shortLabel: 'Loops' },
-  { index: 13, name: 'Functions', color: '#78909c', shortLabel: 'Functions' },
-];
-
-const QUICK_STRATEGIES = [
-  {
-    id: 'default',
-    name: 'Rise / Fall Default',
-    description: 'Clean 4-stage Rise contract pipeline on Volatility 10 (1s) with sell & trade-again hooks.',
-    xml: DEFAULT_STRATEGY_XML,
-  },
-  {
-    id: 'pattern',
-    name: 'Digit Pattern & Market Scanner',
-    description: 'Scans Volatility 10 (1s)–100 markets, detects 3-tick digit patterns, and rotates markets on win.',
-    xml: PATTERN_STRATEGY_XML,
-  },
-  {
-    id: 'higher_lower',
-    name: 'Higher / Lower Barrier + TP/SL',
-    description: '5-tick offset barrier contract with conditional win/loss journal notices and risk limits.',
-    xml: HIGHER_LOWER_STRATEGY_XML,
-  },
-];
 
 const VOLATILITY_SUBSCRIPTIONS = [
   '1HZ10V',
@@ -162,23 +112,75 @@ const VOLATILITY_SUBSCRIPTIONS = [
   'R_100',
 ];
 
-const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-
 const MARKET_NAMES: Record<string, string> = {
-  '1HZ10V': 'Vol 10 (1s)',
-  R_10: 'Vol 10',
-  '1HZ15V': 'Vol 15 (1s)',
-  '1HZ25V': 'Vol 25 (1s)',
-  R_25: 'Vol 25',
-  '1HZ30V': 'Vol 30 (1s)',
-  '1HZ50V': 'Vol 50 (1s)',
-  R_50: 'Vol 50',
-  '1HZ75V': 'Vol 75 (1s)',
-  R_75: 'Vol 75',
-  '1HZ90V': 'Vol 90 (1s)',
-  '1HZ100V': 'Vol 100 (1s)',
-  R_100: 'Vol 100',
+  '1HZ10V': 'Volatility 10 (1s) Index',
+  R_10: 'Volatility 10 Index',
+  '1HZ15V': 'Volatility 15 (1s) Index',
+  '1HZ25V': 'Volatility 25 (1s) Index',
+  R_25: 'Volatility 25 Index',
+  '1HZ30V': 'Volatility 30 (1s) Index',
+  '1HZ50V': 'Volatility 50 (1s) Index',
+  R_50: 'Volatility 50 Index',
+  '1HZ75V': 'Volatility 75 (1s) Index',
+  R_75: 'Volatility 75 Index',
+  '1HZ90V': 'Volatility 90 (1s) Index',
+  '1HZ100V': 'Volatility 100 (1s) Index',
+  R_100: 'Volatility 100 Index',
+  JD10: 'Jump 10 Index',
+  JD25: 'Jump 25 Index',
+  JD50: 'Jump 50 Index',
+  JD75: 'Jump 75 Index',
+  JD100: 'Jump 100 Index',
+  RDBULL: 'Bull Market Index',
+  RDBEAR: 'Bear Market Index',
 };
+
+const MARKET_PIP_SIZES: Record<string, string> = {
+  R_10: '0.001',
+  R_25: '0.001',
+  R_50: '0.0001',
+  R_75: '0.0001',
+  R_100: '0.01',
+  '1HZ10V': '0.01',
+  '1HZ25V': '0.01',
+  '1HZ50V': '0.01',
+  '1HZ75V': '0.01',
+  '1HZ100V': '0.01',
+  RDBULL: '0.0001',
+  RDBEAR: '0.0001',
+};
+
+const TOOLBOX_MENU_ITEMS: Array<{
+  label: string;
+  index: number;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  subcategories?: Array<{ label: string; targetIndex: number }>;
+}> = [
+  { label: 'Trade parameters', index: 0, icon: Layout },
+  { label: 'Purchase conditions', index: 1, icon: Play },
+  { label: 'Sell conditions (optional)', index: 2, icon: Square },
+  { label: 'Restart trading conditions', index: 3, icon: RotateCcw },
+  {
+    label: 'Analysis',
+    index: 4,
+    icon: LineChart,
+    subcategories: [{ label: 'Indicators', targetIndex: 5 }],
+  },
+  {
+    label: 'Utility',
+    index: 6,
+    icon: Package,
+    subcategories: [
+      { label: 'Logic', targetIndex: 7 },
+      { label: 'Math', targetIndex: 8 },
+      { label: 'Text', targetIndex: 9 },
+      { label: 'Lists', targetIndex: 10 },
+      { label: 'Variables', targetIndex: 11 },
+      { label: 'Loops', targetIndex: 12 },
+      { label: 'Functions', targetIndex: 13 },
+    ],
+  },
+];
 
 let generatorsInitialized = false;
 
@@ -208,6 +210,12 @@ function mapContractToUiType(contractType: string): any {
   return 'Rise';
 }
 
+function formatSpotDisplay(spot: number | string | undefined): string {
+  if (spot === undefined || spot === null || spot === '') return '---';
+  if (typeof spot === 'number') return Number.isFinite(spot) ? spot.toString() : '---';
+  return String(spot);
+}
+
 export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
   connected,
   account,
@@ -217,43 +225,47 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
   onSubscribeMarkets,
   onRefreshBalance,
   onOpenTokenModal,
-  onLoadToTerminal,
   onSaveStrategy,
 }) => {
-  const workspaceContainerRef = useRef<HTMLDivElement | null>(null);
-  const blocklyHostRef = useRef<HTMLDivElement | null>(null);
+  const blocklyDiv = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const lastTriggeredMinuteRef = useRef<string>('');
   const promptResolverRef = useRef<((val: string) => void) | null>(null);
 
+  const [workspaceInstance, setWorkspaceInstance] = useState<Blockly.WorkspaceSvg | null>(null);
+  const [isWorkspaceLoading, setIsWorkspaceLoading] = useState<boolean>(true);
   const [engineState, setEngineState] = useState<BuilderEngineState>(() => botEngine.getState());
-  const [strategyName, setStrategyName] = useState<string>('Otivo Custom Bot');
-  const [activeCategory, setActiveCategory] = useState<number | null>(null);
-  const [isFlyoutOpen, setIsFlyoutOpen] = useState<boolean>(false);
-  const [isMenuOpenDesktop, setIsMenuOpenDesktop] = useState<boolean>(true);
-  const [isMobileBlocksOpen, setIsMobileBlocksOpen] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isRunPanelOpen, setIsRunPanelOpen] = useState<boolean>(true);
-  const [activeRunTab, setActiveRunTab] = useState<RunPanelTab>('summary');
-  const [journalFilter, setJournalFilter] = useState<'all' | 'info' | 'success' | 'warn' | 'error'>('all');
-  const [collapsedBatches, setCollapsedBatches] = useState<Record<string, boolean>>({});
-  const [autoResetOnStop, setAutoResetOnStop] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(AUTO_RESET_STOP_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
 
-  // Modals & Toasts
-  const [isImportModalOpen, setIsImportModalOpen] = useState<boolean>(false);
-  const [xmlPasteText, setXmlPasteText] = useState<string>('');
-  const [isCodeModalOpen, setIsCodeModalOpen] = useState<boolean>(false);
-  const [generatedCodePreview, setGeneratedCodePreview] = useState<string>('');
-  const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
+  // Layout & Sidebar States
+  const [windowWidth, setWindowWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
+  );
+  const isMobile = windowWidth < 1024;
+  const [isToolboxVisible, setIsToolboxVisible] = useState<boolean>(true);
+  const [isRunPanelOpen, setIsRunPanelOpen] = useState<boolean>(true);
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [expandedCategories, setExpandedCategories] = useState<string[]>(['Analysis', 'Utility']);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<RunPanelTab>('transactions');
+  const [isAIAssistantOpen, setIsAIAssistantOpen] = useState<boolean>(false);
+  const [showWhatsThis, setShowWhatsThis] = useState<boolean>(false);
+
+  // Modals & Notifications
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState<boolean>(false);
+  const [saveLocation, setSaveLocation] = useState<'local' | 'ready_bots'>('local');
+  const [botName, setBotName] = useState<string>('otivo-strategy');
+  const [showNameError, setShowNameError] = useState<boolean>(false);
+  const [isQuickStrategyModalOpen, setIsQuickStrategyModalOpen] = useState<boolean>(false);
   const [isVariableModalOpen, setIsVariableModalOpen] = useState<boolean>(false);
   const [newVariableName, setNewVariableName] = useState<string>('');
+  const [variableModalCallback, setVariableModalCallback] = useState<
+    ((name: string | null) => void) | null
+  >(null);
+  const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
+  const [isDemoResetModalOpen, setIsDemoResetModalOpen] = useState<boolean>(false);
+  const [isWorkspaceResetModalOpen, setIsWorkspaceResetModalOpen] = useState<boolean>(false);
+  const [isTutorialModalOpen, setIsTutorialModalOpen] = useState<boolean>(false);
+  const [printMessage, setPrintMessage] = useState<string | null>(null);
   const [promptModal, setPromptModal] = useState<{
     open: boolean;
     title: string;
@@ -264,24 +276,73 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
     null
   );
 
-  // Alarm Scheduler state
-  const [alarmsEnabled, setAlarmsEnabled] = useState<boolean>(true);
-  const [alarms, setAlarms] = useState<BuilderAlarm[]>(() => {
+  // Summary Trade Limits
+  const [takeProfit, setTakeProfit] = useState<number>(0);
+  const [stopLoss, setStopLoss] = useState<number>(0);
+
+  // Real-Time Alarm Scheduler & Auto-Reset States
+  const [alarms, setAlarms] = useState<BotBuilderAlarm[]>(() => {
     try {
-      const raw = localStorage.getItem(ALARM_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
+      const saved = localStorage.getItem('autobot_scheduled_alarms');
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      // ignore
+      return [];
     }
-    return [];
   });
-  const [newAlarmTime, setNewAlarmTime] = useState<string>('09:00');
+  const [isAlarmSchedulerEnabled, setIsAlarmSchedulerEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('autobot_alarm_scheduler_enabled');
+      return saved !== null ? saved === 'true' : true;
+    } catch {
+      return true;
+    }
+  });
+  const [isAutoResetEnabled, setIsAutoResetEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('botbuilder_auto_reset_enabled');
+      return saved !== null ? saved === 'true' : false;
+    } catch {
+      return false;
+    }
+  });
+  const [isAutoConfirmingReset, setIsAutoConfirmingReset] = useState<boolean>(false);
+  const [newAlarmTime, setNewAlarmTime] = useState<string>('09:00:00');
   const [newAlarmLabel, setNewAlarmLabel] = useState<string>('');
-  const [newAlarmDays, setNewAlarmDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
-  const [clockTick, setClockTick] = useState<number>(() => Date.now());
+  const [currentTimeStr, setCurrentTimeStr] = useState<string>('');
+
+  // Auto Reset & Start After Take Profit States
+  const [autoRestartAfterTp, setAutoRestartAfterTp] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('botbuilder_auto_restart_after_tp') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [autoRestartMaxTp, setAutoRestartMaxTp] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem('botbuilder_auto_restart_max_tp');
+      return saved !== null ? Math.max(1, parseFloat(saved) || 50) : 50;
+    } catch {
+      return 50;
+    }
+  });
+  const [cumulativeSessionProfit, setCumulativeSessionProfit] = useState<number>(() => {
+    try {
+      const saved = sessionStorage.getItem('botbuilder_cumulative_session_profit');
+      return saved !== null ? parseFloat(saved) || 0 : 0;
+    } catch {
+      return 0;
+    }
+  });
+
+  const isAutoResetEnabledRef = useRef(isAutoResetEnabled);
+  const isAlarmSchedulerEnabledRef = useRef(isAlarmSchedulerEnabled);
+  const autoRestartAfterTpRef = useRef(autoRestartAfterTp);
+  const autoRestartMaxTpRef = useRef(autoRestartMaxTp);
+  const cumulativeSessionProfitRef = useRef(cumulativeSessionProfit);
+  const tpRestartPendingRef = useRef(false);
+  const autoResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoConfirmTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((type: 'info' | 'success' | 'error', text: string) => {
     setToast({ type, text });
@@ -293,24 +354,96 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Persist alarms & autoResetOnStop
+  // Responsive check
+  useEffect(() => {
+    const handleResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (isRunPanelOpen && isMobile) {
+      setIsToolboxVisible(false);
+      setIsAIAssistantOpen(false);
+    }
+  }, [isRunPanelOpen, isMobile]);
+
+  useEffect(() => {
+    if (isToolboxVisible && isMobile) {
+      setIsRunPanelOpen(false);
+      setIsAIAssistantOpen(false);
+    }
+  }, [isToolboxVisible, isMobile]);
+
+  useEffect(() => {
+    if (isAIAssistantOpen && isMobile) {
+      setIsToolboxVisible(false);
+      setIsRunPanelOpen(false);
+    }
+  }, [isAIAssistantOpen, isMobile]);
+
+  // Sync panel Trade Limits -> botEngine
+  useEffect(() => {
+    botEngine.setPanelLimits(takeProfit, stopLoss);
+  }, [takeProfit, stopLoss]);
+
+  // Sync Auto-Restart TP settings -> botEngine + storage
+  useEffect(() => {
+    autoRestartAfterTpRef.current = autoRestartAfterTp;
+    botEngine.setAutoRestartAfterTP(autoRestartAfterTp);
+    try {
+      localStorage.setItem('botbuilder_auto_restart_after_tp', autoRestartAfterTp ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  }, [autoRestartAfterTp]);
+
+  useEffect(() => {
+    autoRestartMaxTpRef.current = autoRestartMaxTp;
+    botEngine.setOverallTP(autoRestartMaxTp);
+    try {
+      localStorage.setItem('botbuilder_auto_restart_max_tp', autoRestartMaxTp.toString());
+    } catch {
+      // ignore
+    }
+  }, [autoRestartMaxTp]);
+
+  useEffect(() => {
+    cumulativeSessionProfitRef.current = cumulativeSessionProfit;
+    try {
+      sessionStorage.setItem('botbuilder_cumulative_session_profit', cumulativeSessionProfit.toString());
+    } catch {
+      // ignore
+    }
+  }, [cumulativeSessionProfit]);
+
+  useEffect(() => {
+    isAutoResetEnabledRef.current = isAutoResetEnabled;
+    try {
+      localStorage.setItem('botbuilder_auto_reset_enabled', String(isAutoResetEnabled));
+    } catch {
+      // ignore
+    }
+  }, [isAutoResetEnabled]);
+
+  useEffect(() => {
+    isAlarmSchedulerEnabledRef.current = isAlarmSchedulerEnabled;
+    try {
+      localStorage.setItem('autobot_alarm_scheduler_enabled', String(isAlarmSchedulerEnabled));
+    } catch {
+      // ignore
+    }
+  }, [isAlarmSchedulerEnabled]);
+
   useEffect(() => {
     try {
-      localStorage.setItem(ALARM_STORAGE_KEY, JSON.stringify(alarms));
+      localStorage.setItem('autobot_scheduled_alarms', JSON.stringify(alarms));
     } catch {
       // ignore
     }
   }, [alarms]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(AUTO_RESET_STOP_KEY, String(autoResetOnStop));
-    } catch {
-      // ignore
-    }
-  }, [autoResetOnStop]);
-
-  // Subscribe to Volatility markets on mount so Scanner & Signals stay live
+  // Subscribe to Volatility markets for Scanner & Signals
   useEffect(() => {
     onSubscribeMarkets?.(VOLATILITY_SUBSCRIPTIONS).catch(() => {});
   }, [onSubscribeMarkets]);
@@ -330,12 +463,25 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
       void onRefreshBalance?.();
     });
 
+    const handleInsufficientBalance = () => {
+      setActiveTab('journal');
+    };
+
+    const handlePrint = (message: string) => {
+      setPrintMessage(String(message || ''));
+    };
+
+    botEngine.on('insufficient_balance', handleInsufficientBalance);
+    botEngine.on('print', handlePrint);
+
     return () => {
       unsub();
+      botEngine.off('insufficient_balance', handleInsufficientBalance);
+      botEngine.off('print', handlePrint);
     };
   }, [onRefreshBalance]);
 
-  // Sync external connection, balance, virtual token, and multiTicks into botEngine
+  // Sync Deriv account + live multiTicks into botEngine
   useEffect(() => {
     botEngine.syncExternalContext({
       isConnected: Boolean(connected && account?.connected),
@@ -348,7 +494,6 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
     });
   }, [connected, account, hasVirtualToken, currency, multiTicks]);
 
-  // Generate executable JS code from current workspace
   const compileWorkspaceCode = useCallback((): string => {
     const ws = workspaceRef.current;
     if (!ws) return '';
@@ -356,59 +501,84 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
       if (typeof javascriptGenerator.init === 'function') {
         javascriptGenerator.init(ws);
       }
-      const code = javascriptGenerator.workspaceToCode(ws);
-      return code;
+      return javascriptGenerator.workspaceToCode(ws);
     } catch (err: any) {
-      showToast('error', err?.message || 'Block code compilation failed.');
+      showToast('error', err?.message || 'Failed to generate code from blocks.');
       return '';
     }
   }, [showToast]);
 
   const handleRunBot = useCallback(async () => {
+    if (botEngine.getState().isBotRunning) {
+      botEngine.stop();
+      return;
+    }
     if (!connected || !account?.connected) {
-      showToast('error', 'Connect your Deriv API token first using the top bar button.');
+      showToast('error', 'Please connect your Deriv account first.');
       onOpenTokenModal?.();
       return;
     }
     const code = compileWorkspaceCode();
-    if (!code.trim()) {
-      showToast('error', 'Add valid trading blocks to the workspace before running.');
+    if (!code || !code.trim()) {
+      showToast(
+        'error',
+        'Workspace is empty. Ensure your blocks are connected to a Trade parameters block.'
+      );
       return;
     }
     setIsRunPanelOpen(true);
     void botEngine.runCode(code);
   }, [connected, account, compileWorkspaceCode, onOpenTokenModal, showToast]);
 
-  const handleStopBot = useCallback(() => {
-    botEngine.stop();
-    if (autoResetOnStop) {
-      setTimeout(() => {
-        botEngine.resetStats();
-      }, 350);
-    }
-  }, [autoResetOnStop]);
+  const handleRunBotRef = useRef(handleRunBot);
+  useEffect(() => {
+    handleRunBotRef.current = handleRunBot;
+  }, [handleRunBot]);
 
-  // Handle Auto Reset & Start After TP event
+  // Handle Auto Reset & Start After Take Profit
   useEffect(() => {
     let restartTimer: ReturnType<typeof setTimeout> | null = null;
+
     const onTpReached = (profit: number) => {
-      const current = botEngine.getState();
-      if (current.isAutoRestartAfterTPEnabled) {
+      if (!autoRestartAfterTpRef.current) {
+        showToast('success', `Take Profit reached (+$${Number(profit).toFixed(2)}).`);
+        return;
+      }
+
+      const nextCumulative = Number(
+        (cumulativeSessionProfitRef.current + Number(profit || 0)).toFixed(2)
+      );
+      setCumulativeSessionProfit(nextCumulative);
+      cumulativeSessionProfitRef.current = nextCumulative;
+
+      if (nextCumulative >= autoRestartMaxTpRef.current) {
+        setAutoRestartAfterTp(false);
+        autoRestartAfterTpRef.current = false;
         showToast(
           'success',
-          `Overall TP reached (+$${Number(profit).toFixed(2)})! Resetting & restarting bot...`
+          `Overall Take Profit Limit (+$${nextCumulative.toFixed(2)}) reached! Auto-Restart turned OFF.`
         );
-        restartTimer = setTimeout(() => {
-          botEngine.resetStats();
-          const code = compileWorkspaceCode();
-          if (code.trim()) {
-            void botEngine.runCode(code);
-          }
-        }, 1200);
-      } else {
-        showToast('success', `Take Profit target reached (+$${Number(profit).toFixed(2)}).`);
+        return;
       }
+
+      tpRestartPendingRef.current = true;
+      showToast(
+        'success',
+        `Take Profit hit (+$${Number(profit).toFixed(2)}). Session +$${nextCumulative.toFixed(
+          2
+        )} / $${autoRestartMaxTpRef.current.toFixed(2)} — Resetting & restarting...`
+      );
+
+      restartTimer = setTimeout(() => {
+        tpRestartPendingRef.current = false;
+        botEngine.resetStats();
+        const code = compileWorkspaceCode();
+        if (code.trim()) {
+          void botEngine.runCode(code);
+        }
+      }, 1200);
     };
+
     const onSlReached = (profit: number) => {
       showToast('error', `Stop Loss limit hit (${Number(profit).toFixed(2)}). Bot stopped.`);
     };
@@ -422,50 +592,141 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
     };
   }, [compileWorkspaceCode, showToast]);
 
-  // Clock + Scheduled Auto-Start Alarms check
+  // Real-Time Alarm Scheduler Clock & Trigger Engine
   useEffect(() => {
-    const interval = setInterval(() => {
+    const alarmTimer = setInterval(() => {
       const now = new Date();
-      setClockTick(now.getTime());
-      if (!alarmsEnabled || alarms.length === 0) return;
-      const hh = String(now.getHours()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      const curTime = `${hh}:${mm}`;
-      const day = now.getDay();
-      const triggerKey = `${now.toDateString()}-${curTime}`;
+      const hours = String(now.getHours()).padStart(2, '0');
+      const minutes = String(now.getMinutes()).padStart(2, '0');
+      const seconds = String(now.getSeconds()).padStart(2, '0');
 
-      if (lastTriggeredMinuteRef.current === triggerKey) return;
+      const timeHHMM = `${hours}:${minutes}`;
+      const timeHHMMSS = `${hours}:${minutes}:${seconds}`;
+      const dateTodayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+        2,
+        '0'
+      )}-${String(now.getDate()).padStart(2, '0')}`;
 
-      const matched = alarms.find(
-        (a) => a.enabled && a.time === curTime && a.days.includes(day)
-      );
-      if (matched) {
-        lastTriggeredMinuteRef.current = triggerKey;
-        if (!botEngine.getState().isBotRunning) {
-          showToast('info', `Alarm "${matched.label || matched.time}" triggered — starting bot.`);
-          void handleRunBot();
-        }
-      }
+      setCurrentTimeStr(timeHHMMSS);
+
+      setAlarms((prevAlarms) => {
+        if (!isAlarmSchedulerEnabledRef.current || prevAlarms.length === 0) return prevAlarms;
+
+        let hasTriggeredAny = false;
+        const updated = prevAlarms.map((alarm) => {
+          if (!alarm.enabled) return alarm;
+          const matchesTime = alarm.time === timeHHMM || alarm.time === timeHHMMSS;
+          const triggerKey = `${dateTodayStr} ${alarm.time}`;
+
+          if (matchesTime && alarm.triggeredToday !== triggerKey) {
+            hasTriggeredAny = true;
+            const alarmTitle = alarm.label ? `${alarm.label} (${alarm.time})` : alarm.time;
+            if (!botEngine.getState().isBotRunning) {
+              botEngine.addJournal(
+                'info',
+                `Alarm Triggered (${alarmTitle}) — Starting Bot Builder automatically...`
+              );
+              setTimeout(() => {
+                void handleRunBotRef.current?.();
+              }, 100);
+            }
+            return { ...alarm, triggeredToday: triggerKey };
+          }
+          return alarm;
+        });
+
+        return hasTriggeredAny ? updated : prevAlarms;
+      });
     }, 1000);
-    return () => clearInterval(interval);
-  }, [alarmsEnabled, alarms, handleRunBot, showToast]);
 
-  // Helper to load XML string safely into workspace
+    return () => clearInterval(alarmTimer);
+  }, []);
+
+  const clearAutoResetTimers = useCallback(() => {
+    if (autoResetTimeoutRef.current) {
+      clearTimeout(autoResetTimeoutRef.current);
+      autoResetTimeoutRef.current = null;
+    }
+    if (autoConfirmTimeoutRef.current) {
+      clearTimeout(autoConfirmTimeoutRef.current);
+      autoConfirmTimeoutRef.current = null;
+    }
+    setIsAutoConfirmingReset(false);
+  }, []);
+
+  // Auto Reset after Stop Engine
+  const prevIsRunningRef = useRef(engineState.isBotRunning);
+  useEffect(() => {
+    if (prevIsRunningRef.current && !engineState.isBotRunning) {
+      if (isAutoResetEnabledRef.current && !tpRestartPendingRef.current) {
+        clearAutoResetTimers();
+        autoResetTimeoutRef.current = setTimeout(() => {
+          setIsResetModalOpen(true);
+          setIsAutoConfirmingReset(true);
+          botEngine.addJournal('info', 'Auto Reset modal opened.');
+
+          autoConfirmTimeoutRef.current = setTimeout(() => {
+            botEngine.resetStats();
+            setPrintMessage(null);
+            setIsResetModalOpen(false);
+            setIsAutoConfirmingReset(false);
+            botEngine.addJournal('success', 'Auto Reset & Ok executed. All counters cleared.');
+          }, 900);
+        }, 1200);
+      }
+    }
+    prevIsRunningRef.current = engineState.isBotRunning;
+  }, [engineState.isBotRunning, clearAutoResetTimers]);
+
+  useEffect(() => {
+    return () => clearAutoResetTimers();
+  }, [clearAutoResetTimers]);
+
+  // Helper to safely parse XML into workspace (variables first)
   const loadXmlIntoWorkspace = useCallback(
-    (xmlStr: string, successMessage?: string) => {
+    (xmlString: string, successMessage?: string) => {
       const ws = workspaceRef.current;
       if (!ws) return;
       try {
-        const dom = Blockly.utils.xml.textToDom(xmlStr);
+        const trimmed = xmlString.trim();
+        const xml =
+          (Blockly as any).utils?.xml?.textToDom?.(trimmed) ||
+          (Blockly as any).Xml?.textToDom?.(trimmed);
+        if (!xml) throw new Error('Invalid XML document');
+
         ws.clear();
-        Blockly.Xml.domToWorkspace(dom, ws);
-        localStorage.setItem(STORAGE_KEY, xmlStr);
+
+        if (xml.tagName.toLowerCase() === 'block') {
+          const wrapper = Blockly.utils.xml.createElement('xml');
+          wrapper.appendChild(xml);
+          Blockly.Xml.domToWorkspace(wrapper, ws);
+        } else {
+          const variables = xml.getElementsByTagName('variables')[0];
+          if (variables) {
+            Blockly.Xml.domToVariables(variables, ws);
+          }
+          Blockly.Xml.domToWorkspace(xml, ws);
+        }
+
+        ws.getAllBlocks(false).forEach((b: any) => {
+          if (b.initSvg) b.initSvg();
+          if (b.render) b.render();
+        });
+        Blockly.svgResize(ws);
         ws.scrollCenter();
+
+        try {
+          const savedDom = Blockly.Xml.workspaceToDom(ws);
+          localStorage.setItem(STORAGE_KEY, Blockly.Xml.domToText(savedDom));
+        } catch {
+          // ignore
+        }
+
         if (successMessage) {
           showToast('success', successMessage);
         }
       } catch (err: any) {
-        showToast('error', err?.message || 'Failed to parse strategy XML.');
+        showToast('error', err?.message || 'Failed to parse Blockly XML.');
       }
     },
     [showToast]
@@ -473,7 +734,7 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
 
   // Initialize Blockly workspace once
   useEffect(() => {
-    const host = workspaceContainerRef.current;
+    const host = blocklyDiv.current;
     if (!host || workspaceRef.current) return;
 
     ensureBlocklyConfigured((symbol) => {
@@ -490,7 +751,7 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
       grid: {
         spacing: 25,
         length: 2,
-        colour: '#1f2937',
+        colour: '#1b1d1f',
         snap: true,
       },
       move: {
@@ -501,53 +762,152 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
       zoom: {
         controls: false,
         wheel: true,
-        startScale: 0.85,
-        maxScale: 1.5,
+        startScale: 0.9,
+        maxScale: 2.5,
         minScale: 0.3,
-        scaleSpeed: 1.1,
+        scaleSpeed: 1.15,
       },
     });
 
     workspaceRef.current = workspace;
+    setWorkspaceInstance(workspace);
     setDerivWorkspace(workspace);
 
-    // Override create variable dialog inside Blockly so it uses our dark in-app modal instead of window.prompt
+    // Override Blockly prompt & variable button so it uses dark in-app modal
+    try {
+      (Blockly as any).dialog?.setPrompt?.(
+        (_message: string, defaultValue: string, callback: (name: string | null) => void) => {
+          setNewVariableName(defaultValue || '');
+          setVariableModalCallback(() => callback);
+          setIsVariableModalOpen(true);
+        }
+      );
+    } catch {
+      // ignore if dialog API unavailable
+    }
+
     if (typeof workspace.registerButtonCallback === 'function') {
       workspace.registerButtonCallback('CREATE_VARIABLE', () => {
         setNewVariableName('');
+        setVariableModalCallback(() => (name: string | null) => {
+          if (name && name.trim()) {
+            workspace.getVariableMap().createVariable(name.trim());
+          }
+        });
         setIsVariableModalOpen(true);
       });
     }
 
-    // Load saved XML or Default strategy
-    let initialXml = DEFAULT_STRATEGY_XML;
+    // Hide default Blockly toolbox sidebar permanently (driven by custom left sidebar)
+    const toolboxDiv = host.querySelector('.blocklyToolboxDiv') as HTMLElement | null;
+    if (toolboxDiv) {
+      toolboxDiv.style.display = 'none';
+    }
+
+    // Load initial XML (pending_bot_xml -> load_bot_xml -> STORAGE_KEY -> DEFAULT_STRATEGY_XML)
+    let pendingXml: string | null = null;
+    let loadBotXml: string | null = null;
+    let storedXml: string | null = null;
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved && saved.includes('<block')) {
-        initialXml = saved;
+      pendingXml = localStorage.getItem('pending_bot_xml');
+      const pendingName = localStorage.getItem('pending_bot_name');
+      loadBotXml = localStorage.getItem('load_bot_xml');
+      storedXml = localStorage.getItem(STORAGE_KEY);
+      if (pendingName) setBotName(pendingName);
+      if (pendingXml) {
+        localStorage.removeItem('pending_bot_xml');
+        localStorage.removeItem('pending_bot_name');
+      }
+      if (loadBotXml) {
+        localStorage.removeItem('load_bot_xml');
+        localStorage.removeItem('load_bot_name');
       }
     } catch {
       // ignore
     }
 
-    try {
-      const dom = Blockly.utils.xml.textToDom(initialXml);
-      Blockly.Xml.domToWorkspace(dom, workspace);
-      workspace.scrollCenter();
-    } catch {
-      const fallbackDom = Blockly.utils.xml.textToDom(DEFAULT_STRATEGY_XML);
-      Blockly.Xml.domToWorkspace(fallbackDom, workspace);
-    }
+    const finalInitialXml =
+      (pendingXml && pendingXml.includes('<block') ? pendingXml : null) ||
+      (loadBotXml && loadBotXml.includes('<block') ? loadBotXml : null) ||
+      (storedXml && storedXml.includes('<block') ? storedXml : null) ||
+      DEFAULT_STRATEGY_XML;
 
-    // Persist changes automatically & close flyout on canvas click
+    const loadTimer = setTimeout(() => {
+      try {
+        const xmlText = finalInitialXml.trim();
+        const xml =
+          (Blockly as any).utils?.xml?.textToDom?.(xmlText) ||
+          (Blockly as any).Xml?.textToDom?.(xmlText);
+        if (workspaceRef.current && xml) {
+          workspaceRef.current.clear();
+          const variables = xml.getElementsByTagName('variables')[0];
+          if (variables) {
+            Blockly.Xml.domToVariables(variables, workspaceRef.current);
+          }
+          Blockly.Xml.domToWorkspace(xml, workspaceRef.current);
+
+          setTimeout(() => {
+            if (workspaceRef.current) {
+              workspaceRef.current.getAllBlocks(false).forEach((b: any) => {
+                if (b.initSvg) b.initSvg();
+                if (b.render) b.render();
+              });
+              Blockly.svgResize(workspaceRef.current);
+              workspaceRef.current.scrollCenter();
+            }
+            setIsWorkspaceLoading(false);
+          }, 80);
+        } else {
+          setIsWorkspaceLoading(false);
+        }
+      } catch {
+        try {
+          const fallbackDom = Blockly.utils.xml.textToDom(DEFAULT_STRATEGY_XML.trim());
+          workspace.clear();
+          Blockly.Xml.domToWorkspace(fallbackDom, workspace);
+          workspace.scrollCenter();
+        } catch {
+          // ignore
+        }
+        setIsWorkspaceLoading(false);
+      }
+    }, 150);
+
+    // Sync workspace changes (auto-save XML, close flyout on canvas click, sync active market)
+    let saveTimeout: ReturnType<typeof setTimeout> | null = null;
     const onWorkspaceEvent = (event: any) => {
       if (
         event.type === Blockly.Events.CLICK &&
         !event.blockId &&
         event.targetType === 'workspace'
       ) {
-        setIsFlyoutOpen(false);
+        const toolbox = (workspace as any).getToolbox?.();
+        toolbox?.clearSelection?.();
         setActiveCategory(null);
+      }
+
+      if (event.type === Blockly.Events.UI && (event.element === 'category' || event.element === 'click')) {
+        const toolbox = (workspace as any).getToolbox?.();
+        if (toolbox && !toolbox.getSelectedItem?.()) {
+          setActiveCategory(null);
+        }
+      }
+
+      if (
+        event.type === Blockly.Events.BLOCK_CHANGE ||
+        event.type === Blockly.Events.BLOCK_CREATE ||
+        event.type === Blockly.Events.BLOCK_MOVE
+      ) {
+        const marketBlock = workspace
+          .getAllBlocks(false)
+          .find((b) => b.type === 'trade_definition_market' || b.type === 'trade');
+        if (marketBlock) {
+          const symbol = marketBlock.getFieldValue('SYMBOL_LIST');
+          if (symbol) {
+            botEngine.getBotInterface().switchMarket(symbol);
+            onSubscribeMarkets?.([symbol]).catch(() => {});
+          }
+        }
       }
 
       if (
@@ -560,13 +920,15 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
           event.type === Blockly.Events.VAR_DELETE ||
           event.type === Blockly.Events.VAR_RENAME)
       ) {
-        try {
-          const dom = Blockly.Xml.workspaceToDom(workspace);
-          const xmlText = Blockly.Xml.domToText(dom);
-          localStorage.setItem(STORAGE_KEY, xmlText);
-        } catch {
-          // ignore persistence error
-        }
+        if (saveTimeout) clearTimeout(saveTimeout);
+        saveTimeout = setTimeout(() => {
+          try {
+            const dom = Blockly.Xml.workspaceToDom(workspace);
+            localStorage.setItem(STORAGE_KEY, Blockly.Xml.domToText(dom));
+          } catch {
+            // ignore
+          }
+        }, 600);
       }
     };
 
@@ -578,51 +940,51 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
     resizeObserver.observe(host);
 
     return () => {
+      clearTimeout(loadTimer);
+      if (saveTimeout) clearTimeout(saveTimeout);
       resizeObserver.disconnect();
       workspace.removeChangeListener(onWorkspaceEvent);
       workspace.dispose();
       workspaceRef.current = null;
+      setWorkspaceInstance(null);
     };
   }, [onSubscribeMarkets]);
 
-  // Resize Blockly smoothly when drawers open/close
+  // Smooth Blockly SVG resize on panel toggles
   useEffect(() => {
     const timer = setTimeout(() => {
       if (workspaceRef.current) {
         Blockly.svgResize(workspaceRef.current);
+        const toolboxDiv = blocklyDiv.current?.querySelector('.blocklyToolboxDiv') as HTMLElement | null;
+        if (toolboxDiv) toolboxDiv.style.display = 'none';
       }
-    }, 180);
+    }, 320);
     return () => clearTimeout(timer);
-  }, [isRunPanelOpen, isMenuOpenDesktop, isFlyoutOpen]);
+  }, [isToolboxVisible, isRunPanelOpen, activeCategory]);
 
-  // Open toolbox category & populate Blockly flyout
-  const handleSelectCategory = useCallback(
-    (index: number) => {
+  // Left sidebar category selection -> opens Blockly flyout
+  const handleCategoryClick = useCallback(
+    (categoryLabel: string, index: number, isSubcategory = false, subTargetIndex?: number) => {
       const ws = workspaceRef.current as any;
       if (!ws) return;
+      const toolbox = ws.getToolbox?.();
+      if (!toolbox) return;
 
-      if (activeCategory === index && isFlyoutOpen && !searchQuery.trim()) {
-        setIsFlyoutOpen(false);
+      if (activeCategory === categoryLabel && !searchQuery.trim()) {
+        toolbox.clearSelection?.();
         setActiveCategory(null);
         return;
       }
 
+      const targetIndex = isSubcategory && subTargetIndex !== undefined ? subTargetIndex : index;
       setSearchQuery('');
-      setActiveCategory(index);
-      setIsFlyoutOpen(true);
-
-      const toolbox = ws.getToolbox?.();
-      const items = toolbox?.getToolboxItems?.() || [];
-      if (items[index]) {
-        toolbox.setSelectedItem(items[index]);
-      } else {
-        toolbox?.selectItemByPosition?.(index);
-      }
+      toolbox.selectItemByPosition?.(targetIndex);
+      setActiveCategory(categoryLabel);
     },
-    [activeCategory, isFlyoutOpen, searchQuery]
+    [activeCategory, searchQuery]
   );
 
-  // Live block search across TOOLBOX_XML
+  // Live block search inside flyout
   useEffect(() => {
     const ws = workspaceRef.current as any;
     if (!ws) return;
@@ -646,80 +1008,60 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
       }
 
       const flyout = ws.getFlyout?.();
-      if (flyout && typeof flyout.show === 'function') {
+      if (flyout && typeof flyout.show === 'function' && matched.length > 0) {
         flyout.show(matched);
-        setIsFlyoutOpen(true);
+        setActiveCategory('Search');
       }
     } catch {
-      // ignore search errors
+      // ignore search parse errors
     }
   }, [searchQuery]);
 
-  // Workspace zoom / undo / cleanup controls
-  const handleZoom = (delta: number) => {
-    const ws = workspaceRef.current as any;
-    if (!ws) return;
-    ws.zoomCenter?.(delta);
+  const toggleExpand = (label: string) => {
+    setExpandedCategories((prev) =>
+      prev.includes(label) ? prev.filter((c) => c !== label) : [...prev, label]
+    );
   };
 
-  const handleResetView = () => {
-    const ws = workspaceRef.current as any;
-    if (!ws) return;
-    ws.setScale?.(0.85);
-    ws.scrollCenter?.();
+  // Toolbar actions
+  const handleZoomIn = () => workspaceRef.current?.zoomCenter?.(1);
+  const handleZoomOut = () => workspaceRef.current?.zoomCenter?.(-1);
+  const handleResetZoom = () => {
+    if (!workspaceRef.current) return;
+    workspaceRef.current.setScale(0.9);
+    workspaceRef.current.scrollCenter();
   };
 
-  const handleCleanUp = () => {
-    const ws = workspaceRef.current as any;
-    if (!ws) return;
-    ws.cleanUp?.();
-    showToast('info', 'Workspace blocks arranged cleanly.');
-  };
-
-  const handleToggleCollapseAll = (collapse: boolean) => {
-    const ws = workspaceRef.current;
-    if (!ws) return;
-    const topBlocks = ws.getTopBlocks(false);
-    for (const b of topBlocks) {
-      b.setCollapsed(collapse);
+  const confirmResetWorkspace = () => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem('load_bot_xml');
+      localStorage.removeItem('loaded_bot_info');
+    } catch {
+      // ignore
     }
+    loadXmlIntoWorkspace(DEFAULT_STRATEGY_XML, 'Workspace reset to default Rise/Fall template.');
+    setIsWorkspaceResetModalOpen(false);
   };
 
-  const handleExportXml = () => {
-    const ws = workspaceRef.current;
-    if (!ws) return;
-    const dom = Blockly.Xml.workspaceToDom(ws);
-    const xmlText = Blockly.Xml.domToPrettyText(dom);
-    const blob = new Blob([xmlText], { type: 'application/xml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const slug = strategyName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'otivo-bot';
-    a.download = `${slug}.xml`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('success', `Exported "${slug}.xml".`);
+  const loadStrategyTemplate = (templateType: 'pattern_scanning' | 'higher_lower' | 'default') => {
+    if (templateType === 'pattern_scanning') {
+      loadXmlIntoWorkspace(
+        PATTERN_STRATEGY_XML,
+        'Volatility Scanner & Digit Pattern Strategy loaded!'
+      );
+    } else if (templateType === 'higher_lower') {
+      loadXmlIntoWorkspace(
+        HIGHER_LOWER_STRATEGY_XML,
+        'Higher / Lower (Barrier Offset) Strategy loaded!'
+      );
+    } else {
+      loadXmlIntoWorkspace(DEFAULT_STRATEGY_XML, 'Standard Default Rise/Fall Strategy loaded.');
+    }
+    setIsQuickStrategyModalOpen(false);
   };
 
-  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = String(reader.result || '');
-      if (content.includes('<xml') || content.includes('<block')) {
-        loadXmlIntoWorkspace(content, `Loaded "${file.name}" into workspace.`);
-        setStrategyName(file.name.replace(/\.xml$/i, ''));
-        setIsImportModalOpen(false);
-      } else {
-        showToast('error', 'Selected file is not a valid Deriv/Blockly XML strategy.');
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
-  // Extract current block config into BotSettings so user can Save or Open in Terminal
+  // Extract BotSettings for Ready Bots library sync
   const extractBotSettingsFromBlocks = useCallback((): BotSettings => {
     const ws = workspaceRef.current;
     const base: BotSettings = { ...DEFAULT_SETTINGS };
@@ -747,8 +1089,12 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
       const predBlock = optsBlk.getInputTargetBlock('PREDICTION');
       const tpBlock = optsBlk.getInputTargetBlock('TAKE_PROFIT');
       const slBlock = optsBlk.getInputTargetBlock('STOP_LOSS');
-      if (durBlock?.type === 'math_number') base.ticks = Math.max(1, Number(durBlock.getFieldValue('NUM')) || 1);
-      if (amtBlock?.type === 'math_number') base.stake = Math.max(0.35, Number(amtBlock.getFieldValue('NUM')) || 1);
+      if (durBlock?.type === 'math_number') {
+        base.ticks = Math.max(1, Number(durBlock.getFieldValue('NUM')) || 1);
+      }
+      if (amtBlock?.type === 'math_number') {
+        base.stake = Math.max(0.35, Number(amtBlock.getFieldValue('NUM')) || 1);
+      }
       if (tpBlock?.type === 'math_number' && Number(tpBlock.getFieldValue('NUM')) > 0) {
         base.tp = Number(tpBlock.getFieldValue('NUM'));
       }
@@ -763,91 +1109,176 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
         }
       }
     }
-    const martBlk = blocks.find((b) => b.type === 'auto_stake');
-    if (martBlk) {
-      base.mart = true;
-      const mFactor = martBlk.getInputTargetBlock('MARTINGALE');
-      if (mFactor?.type === 'math_number') {
-        base.mult = Math.max(1.1, Number(mFactor.getFieldValue('NUM')) || 2);
-      }
-    }
-    const vtmBlk = blocks.find((b) => b.type === 'virtual_trade_manager');
-    if (vtmBlk && hasVirtualToken) {
-      base.virtual = true;
-      const vl = vtmBlk.getInputTargetBlock('VIRTUAL_LOSSES');
-      if (vl?.type === 'math_number') {
-        base.vneed = Math.max(1, Number(vl.getFieldValue('NUM')) || 1);
-      }
-      base.cont = vtmBlk.getFieldValue('CONTINUOUS_SWITCH') === 'ON';
-    }
     return base;
-  }, [hasVirtualToken]);
+  }, []);
 
-  const handleSaveToLibrary = async () => {
-    try {
-      const extracted = extractBotSettingsFromBlocks();
-      await onSaveStrategy(strategyName.trim() || 'Blockly Bot Strategy', extracted);
-      showToast('success', 'Saved strategy settings to Terminal Library.');
-    } catch (err: any) {
-      showToast('error', err?.message || 'Could not save strategy.');
+  const confirmSave = async () => {
+    if (!botName.trim()) {
+      setShowNameError(true);
+      return;
     }
+    const ws = workspaceRef.current;
+    if (!ws) return;
+    const xml = Blockly.Xml.workspaceToDom(ws);
+    const xmlText = Blockly.Xml.domToPrettyText(xml);
+
+    if (saveLocation === 'ready_bots') {
+      try {
+        const existing = localStorage.getItem('user_ready_bots');
+        const list = existing ? JSON.parse(existing) : [];
+        list.unshift({
+          id: `user-bot-${Date.now()}`,
+          name: botName.trim(),
+          description: 'User saved Blockly strategy',
+          xml: xmlText,
+          timestamp: Date.now(),
+        });
+        localStorage.setItem('user_ready_bots', JSON.stringify(list));
+        await onSaveStrategy(botName.trim(), extractBotSettingsFromBlocks());
+        showToast('success', `Saved "${botName.trim()}" to Ready Bots!`);
+      } catch (err: any) {
+        showToast('error', err?.message || 'Could not save strategy.');
+      }
+    } else {
+      const blob = new Blob([xmlText], { type: 'text/xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${botName.trim()}.xml`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('success', `Downloaded "${botName.trim()}.xml".`);
+    }
+
+    setIsSaveModalOpen(false);
   };
 
-  const handleCreateVariableSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleFileImport = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const xmlText = String(e.target?.result || '');
+      if (xmlText.includes('<xml') || xmlText.includes('<block')) {
+        loadXmlIntoWorkspace(xmlText, `Loaded "${file.name}" into workspace.`);
+        setBotName(file.name.replace(/\.xml$/i, ''));
+      } else {
+        showToast('error', 'Selected file is not a valid Blockly XML strategy.');
+      }
+    };
+    reader.readAsText(file);
+    event.target.value = '';
+  };
+
+  const confirmVariableCreation = () => {
     const trimmed = newVariableName.trim();
-    const ws = workspaceRef.current;
-    if (!trimmed || !ws) return;
-    ws.getVariableMap().createVariable(trimmed);
+    if (!trimmed) return;
+    if (variableModalCallback) {
+      variableModalCallback(trimmed);
+    } else if (workspaceRef.current) {
+      workspaceRef.current.getVariableMap().createVariable(trimmed);
+    }
     setIsVariableModalOpen(false);
     setNewVariableName('');
+    setVariableModalCallback(null);
     showToast('success', `Variable "${trimmed}" created.`);
-    // Refresh Variables flyout if open
-    if (activeCategory === 11) {
-      const toolbox = (ws as any).getToolbox?.();
-      const items = toolbox?.getToolboxItems?.() || [];
-      if (items[11]) toolbox.setSelectedItem(items[11]);
+  };
+
+  const cancelVariableCreation = () => {
+    if (variableModalCallback) {
+      variableModalCallback(null);
     }
+    setIsVariableModalOpen(false);
+    setNewVariableName('');
+    setVariableModalCallback(null);
   };
 
-  const handleExportTransactionsJson = () => {
-    const blob = new Blob([JSON.stringify(engineState.trades, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `otivo-bot-transactions-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('success', 'Exported transactions log.');
-  };
-
-  const handleAddAlarm = () => {
-    if (!newAlarmTime) return;
-    const item: BuilderAlarm = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      time: newAlarmTime,
-      label: newAlarmLabel.trim() || `Scheduled Start ${newAlarmTime}`,
-      days: newAlarmDays.length > 0 ? [...newAlarmDays] : [0, 1, 2, 3, 4, 5, 6],
+  const handleAddAlarm = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!newAlarmTime) {
+      showToast('error', 'Please enter a valid alarm time.');
+      return;
+    }
+    let formattedTime = newAlarmTime.trim();
+    if (formattedTime.length === 5) formattedTime = `${formattedTime}:00`;
+    const item: BotBuilderAlarm = {
+      id: `alarm-${Date.now()}`,
+      time: formattedTime,
+      label: newAlarmLabel.trim() || `Alarm ${formattedTime}`,
       enabled: true,
     };
-    setAlarms((prev) => [item, ...prev]);
+    setAlarms((prev) => [...prev, item]);
     setNewAlarmLabel('');
-    showToast('success', `Alarm set for ${item.time}.`);
+    showToast('success', `Scheduled Alarm added for ${formattedTime}`);
   };
 
-  // Live Signals computed for Analysis / Summary tab
-  const liveSignals = useMemo(() => {
+  const handleToggleAlarm = (id: string) => {
+    setAlarms((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a))
+    );
+  };
+
+  const handleDeleteAlarm = (id: string) => {
+    setAlarms((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const handleResetSessionProfit = () => {
+    cumulativeSessionProfitRef.current = 0;
+    setCumulativeSessionProfit(0);
+    try {
+      sessionStorage.removeItem('botbuilder_cumulative_session_profit');
+    } catch {
+      // ignore
+    }
+    botEngine.resetStats();
+    showToast('info', 'Auto Start session profit counter reset to $0.00.');
+  };
+
+  // Live Analysis Memo
+  const analysisData = useMemo(() => {
     const activeSym = engineState.currentSymbol || '1HZ10V';
     const stored = getStoredTicksForMarket(activeSym);
-    const prices =
-      stored.length > 0 ? stored.map((t) => t.quote) : engineState.ticks;
-    const digits =
-      stored.length > 0 ? stored.map((t) => t.lastDigit) : engineState.digits;
+    const ticks = stored.length > 0 ? stored.map((t) => t.quote) : engineState.ticks;
+    const digits = stored.length > 0 ? stored.map((t) => t.lastDigit) : engineState.digits;
+
+    const digitStats = new Array(10).fill(0);
+    for (const d of digits) {
+      if (d >= 0 && d <= 9) digitStats[d]++;
+    }
+
+    const recent50 = digits.slice(-50);
+    const evens = recent50.filter((d) => d % 2 === 0).length;
+    const odds = recent50.length - evens;
+    const evenOddLabel =
+      recent50.length === 0 ? 'NEUTRAL' : evens >= odds ? 'EVEN' : 'ODD';
+
+    let ups = 0;
+    let downs = 0;
+    const recentTicks = ticks.slice(-15);
+    for (let i = 1; i < recentTicks.length; i++) {
+      if (recentTicks[i] > recentTicks[i - 1]) ups++;
+      else if (recentTicks[i] < recentTicks[i - 1]) downs++;
+    }
+    const riseFallLabel =
+      recentTicks.length < 2 ? 'NEUTRAL' : ups >= downs ? 'RISE' : 'FALL';
+
+    let mostFrequent = 0;
+    let leastFrequent = 0;
+    let maxCount = -1;
+    let minCount = Infinity;
+    digitStats.forEach((cnt, d) => {
+      if (cnt > maxCount) {
+        maxCount = cnt;
+        mostFrequent = d;
+      }
+      if (cnt < minCount) {
+        minCount = cnt;
+        leastFrequent = d;
+      }
+    });
 
     const allDiffers = getAllMarketDifferSignals();
-    const activeDiffer =
+    const differSig =
       allDiffers.find((s) => s.symbol === activeSym) ||
       (() => {
         const d = computeDiffersSignal(digits, activeSym);
@@ -859,1427 +1290,2375 @@ export const BotBuilderPage: React.FC<BotBuilderPageProps> = ({
           pct: d.pct,
         };
       })();
-
-    const bestDiffer = [...allDiffers].sort((a, b) => b.confidence - a.confidence)[0];
-    const match = computeMatchSignal(digits);
-    const overUnder = computeOverUnderSignal(digits, activeSym, 4, 4);
-    const accu = computeAccumulatorSignal(prices, digits, activeSym);
-    const accuNoise = computeAccuNoiseSignal(prices, activeSym);
-
-    // Digit frequencies 0-9 over last 100 digits
-    const sample = digits.slice(-100);
-    const counts = new Array(10).fill(0);
-    for (const d of sample) {
-      if (d >= 0 && d <= 9) counts[d]++;
-    }
-    const maxCount = Math.max(1, ...counts);
-    const minCount = Math.min(...counts);
-    const freqList = counts.map((c, digit) => ({
-      digit,
-      count: c,
-      pct: sample.length > 0 ? Math.round((c / sample.length) * 100) : 0,
-      isHot: sample.length >= 10 && c === maxCount,
-      isCold: sample.length >= 10 && c === minCount,
-    }));
+    const ouSig = computeOverUnderSignal(digits, activeSym, 4, 4);
+    const accuSig = computeAccumulatorSignal(ticks, digits, activeSym);
+    const accuNoiseSig = computeAccuNoiseSignal(ticks, activeSym);
+    const matchSig = computeMatchSignal(digits);
 
     return {
-      activeSym,
-      latestPrice: prices.length > 0 ? prices[prices.length - 1] : 0,
-      recentDigits: digits.slice(-20),
-      activeDiffer,
-      bestDiffer,
-      match,
-      overUnder,
-      accu,
-      accuNoise,
-      freqList,
+      symbol: activeSym,
+      symbolName: MARKET_NAMES[activeSym] || activeSym,
+      pipSize: MARKET_PIP_SIZES[activeSym] || '0.01',
+      ticks,
+      digits,
+      digitStats,
+      lastTick: ticks.length > 0 ? ticks[ticks.length - 1] : 0,
+      lastDigit: digits.length > 0 ? digits[digits.length - 1] : null,
+      differSig,
+      ouSig,
+      accuSig,
+      accuNoiseSig,
+      matchSig,
+      evenOddLabel,
+      riseFallLabel,
+      mostFrequent,
+      leastFrequent,
     };
   }, [engineState.currentSymbol, engineState.ticks, engineState.digits, multiTicks]);
 
-  // Group trades for Synced Dual Order batching
-  const groupedTransactions = useMemo(() => {
-    const groups: Array<
-      | { kind: 'batch'; batchId: string; items: BuilderTradeRecord[] }
-      | { kind: 'single'; item: BuilderTradeRecord }
-    > = [];
-    const seenBatches = new Set<string>();
+  const stats = engineState.stats;
+  const activeSessionProfit = Number(
+    (cumulativeSessionProfit + (stats.totalProfit || 0)).toFixed(2)
+  );
+  const displayBalance =
+    connected && account?.connected ? Number(account.balance ?? 0) : Number(engineState.balance ?? 0);
+  const displayCurrency = account?.currency || engineState.currency || currency || 'USD';
+  const accountIsDemo = (account?.accountType || engineState.accountType) === 'DEMO';
 
-    for (const trade of engineState.trades) {
-      if (trade.batchId) {
-        if (seenBatches.has(trade.batchId)) continue;
-        seenBatches.add(trade.batchId);
-        const batchItems = engineState.trades.filter((t) => t.batchId === trade.batchId);
-        groups.push({ kind: 'batch', batchId: trade.batchId, items: batchItems });
-      } else {
-        groups.push({ kind: 'single', item: trade });
-      }
-    }
-    return groups;
-  }, [engineState.trades]);
+  // Session transactions filtered by sessionStartTime
+  const sessionTxs = useMemo(
+    () =>
+      engineState.trades
+        .filter((t) => (t.createdAt || 0) >= botEngine.sessionStartTime)
+        .slice(0, 60),
+    [engineState.trades]
+  );
 
-  const filteredJournals = useMemo(() => {
-    if (journalFilter === 'all') return engineState.journals;
-    return engineState.journals.filter((j) => j.type === journalFilter);
-  }, [engineState.journals, journalFilter]);
+  // Transaction Row renderer matching reference design
+  const renderTransactionRow = (
+    tx: BuilderTradeRecord,
+    isSubRow = false,
+    legIndex = 0
+  ) => {
+    const isPending = tx.status === 'pending';
+    return (
+      <div
+        key={tx.id}
+        className={cn(
+          'grid grid-cols-3 px-3 py-3.5 border-b border-[#2d2f2f]/30 hover:bg-[#1a1c1c] items-center relative overflow-hidden',
+          isPending && 'bg-[#1a1c1c]/30',
+          isSubRow && 'pl-8 py-2 bg-[#0e0e0e]/20'
+        )}
+      >
+        {isPending && (
+          <div className="absolute inset-x-0 bottom-0 h-[1px] bg-gradient-to-r from-transparent via-[#00a79e]/50 to-transparent animate-shimmer" />
+        )}
 
-  const winRate =
-    engineState.stats.noOfRuns > 0
-      ? Math.round((engineState.stats.contractsWon / engineState.stats.noOfRuns) * 100)
-      : 0;
-
-  const tpProgressPct =
-    engineState.overallTP > 0
-      ? Math.max(0, Math.min(100, (engineState.currentProfit / engineState.overallTP) * 100))
-      : 0;
-
-  return (
-    <div
-      ref={blocklyHostRef}
-      className={`theme--dark flex flex-col h-[calc(100vh-56px)] w-full bg-[#0b0f17] text-slate-100 overflow-hidden select-none ${
-        isFlyoutOpen ? 'flyout-open' : ''
-      }`}
-    >
-      {/* Top IDE Action Toolbar */}
-      <header className="shrink-0 border-b border-[#1f2937] bg-[#111827] px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              setIsMenuOpenDesktop((v) => !v);
-              setIsMobileBlocksOpen((v) => !v);
-            }}
-            className="flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#0b0f17] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-slate-600"
-            title="Toggle Blocks Menu"
-          >
-            <Blocks className="w-4 h-4 text-blue-400" />
-            <span className="hidden sm:inline">Blocks</span>
-          </button>
-
-          <div className="flex items-center gap-2 bg-[#0b0f17] border border-[#1f2937] rounded-lg px-2.5 py-1">
-            <FileCode2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <input
-              type="text"
-              value={strategyName}
-              onChange={(e) => setStrategyName(e.target.value)}
-              maxLength={42}
-              className="bg-transparent text-xs font-semibold text-white w-28 sm:w-44 focus:outline-none"
-              aria-label="Strategy Name"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsImportModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#0b0f17] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-600"
-            title="Import XML / Quick Templates"
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden md:inline">Load / Templates</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportXml}
-            className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#0b0f17] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-600"
-            title="Export Blockly XML"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-300" />
-            <span className="hidden xl:inline">Export XML</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveToLibrary}
-            className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#0b0f17] px-2.5 py-1.5 text-xs font-medium text-blue-400 hover:border-blue-500/50"
-            title="Save to Terminal Strategies"
-          >
-            <BookmarkPlus className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Save</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onLoadToTerminal(extractBotSettingsFromBlocks())}
-            className="hidden lg:flex items-center gap-1 rounded-lg border border-[#1f2937] bg-[#0b0f17] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-600"
-            title="Transfer Config to Trading Terminal"
-          >
-            <span>Terminal</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Center/Right Canvas Controls + Run Button */}
-        <div className="flex items-center gap-1.5">
-          <div className="hidden md:flex items-center gap-0.5 rounded-lg border border-[#1f2937] bg-[#0b0f17] p-0.5">
-            <button
-              type="button"
-              onClick={() => workspaceRef.current?.undo(false)}
-              className="p-1.5 text-slate-400 hover:text-white rounded"
-              title="Undo"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => workspaceRef.current?.undo(true)}
-              className="p-1.5 text-slate-400 hover:text-white rounded"
-              title="Redo"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-            </button>
-            <span className="w-px h-4 bg-[#1f2937] mx-0.5" />
-            <button
-              type="button"
-              onClick={() => handleZoom(1)}
-              className="p-1.5 text-slate-400 hover:text-white rounded"
-              title="Zoom In"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleZoom(-1)}
-              className="p-1.5 text-slate-400 hover:text-white rounded"
-              title="Zoom Out"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleResetView}
-              className="p-1.5 text-slate-400 hover:text-white rounded"
-              title="Center Workspace"
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleCleanUp}
-              className="p-1.5 text-slate-400 hover:text-white rounded"
-              title="Clean Up Blocks"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleToggleCollapseAll(true)}
-              className="p-1.5 text-slate-400 hover:text-white rounded"
-              title="Collapse Top Blocks"
-            >
-              <Minimize2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => handleToggleCollapseAll(false)}
-              className="p-1.5 text-slate-400 hover:text-white rounded"
-              title="Expand All Blocks"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setGeneratedCodePreview(compileWorkspaceCode());
-                setIsCodeModalOpen(true);
-              }}
-              className="p-1.5 text-slate-400 hover:text-cyan-400 rounded"
-              title="Inspect Generated JS"
-            >
-              <Code2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsTutorialOpen(true)}
-            className="p-1.5 rounded-lg border border-[#1f2937] bg-[#0b0f17] text-slate-300 hover:text-white"
-            title="Block Builder Quick Guide"
-          >
-            <HelpCircle className="w-4 h-4" />
-          </button>
-
-          {account?.accountType === 'DEMO' && (
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await botEngine.resetDemoBalance();
-                showToast(
-                  ok ? 'success' : 'error',
-                  ok ? 'Demo account topped up to $10,000.' : 'Could not top up Demo account.'
-                );
-              }}
-              className="hidden sm:flex items-center gap-1 rounded-lg border border-[#1f2937] bg-[#0b0f17] px-2.5 py-1.5 text-xs font-medium text-amber-400 hover:border-amber-500/50"
-              title="Reset Demo Balance to $10,000"
-            >
-              <Wallet className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Refill Demo</span>
-            </button>
-          )}
-
-          {engineState.isBotRunning ? (
-            <button
-              type="button"
-              onClick={handleStopBot}
-              className="flex items-center gap-1.5 rounded-lg bg-[#ff444f] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#e63a44] shadow-sm"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-              <span>Stop</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleRunBot}
-              className="flex items-center gap-1.5 rounded-lg bg-[#00a79e] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#00948c] shadow-sm"
-            >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Run</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setIsRunPanelOpen((v) => !v)}
-            className="flex items-center gap-1 rounded-lg border border-[#1f2937] bg-[#0b0f17] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-600"
-            title="Toggle Bot Run Panel"
-          >
-            {isRunPanelOpen ? (
-              <PanelRightClose className="w-4 h-4 text-slate-300" />
-            ) : (
-              <PanelRightOpen className="w-4 h-4 text-blue-400" />
+        {/* Left: Market + Contract Icons */}
+        <div className="flex items-center space-x-2 mr-3">
+          <MarketLogo
+            symbol={tx.symbol}
+            className={cn(isSubRow ? 'w-6 h-6' : 'w-8 h-8', 'rounded-lg shadow-lg')}
+          />
+          <div
+            className={cn(
+              isSubRow ? 'w-6 h-6' : 'w-8 h-8',
+              'bg-[#2d2f2f]/30 rounded-lg flex items-center justify-center border border-[#3d3f3f]/30 overflow-hidden'
             )}
-            <span className="hidden sm:inline">Run Panel</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Toast Banner */}
-      {toast && (
-        <div
-          className={`fixed top-16 left-1/2 -translate-x-1/2 z-[120] flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium shadow-xl ${
-            toast.type === 'success'
-              ? 'border-emerald-700/60 bg-emerald-950/95 text-emerald-200'
-              : toast.type === 'error'
-              ? 'border-red-700/60 bg-red-950/95 text-red-200'
-              : 'border-blue-700/60 bg-slate-900/95 text-blue-200'
-          }`}
-        >
-          <span>{toast.text}</span>
-          <button type="button" onClick={() => setToast(null)} className="opacity-70 hover:opacity-100">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Main Split Body: Left Category Sidebar | Blockly Canvas | Right Run Panel */}
-      <div className="flex-1 flex min-h-0 relative overflow-hidden">
-        {/* Left Blocks Category Menu (Desktop + Mobile Slide-over) */}
-        <aside
-          className={`${
-            isMobileBlocksOpen ? 'flex fixed inset-y-14 left-0 z-[80]' : 'hidden'
-          } ${
-            isMenuOpenDesktop ? 'lg:flex lg:static lg:z-20' : 'lg:hidden'
-          } w-[210px] shrink-0 flex-col border-r border-[#1f2937] bg-[#111827]`}
-        >
-          <div className="p-2.5 border-b border-[#1f2937]">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search blocks..."
-                className="w-full rounded-lg border border-[#1f2937] bg-[#0b0f17] pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setIsFlyoutOpen(false);
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+          >
+            <div className="flex items-center justify-center backdrop-blur-sm w-full h-full p-1 text-[#818cf8]">
+              {tx.contractType ? (
+                <ContractIcon type={tx.contractType} className="w-full h-full" />
+              ) : (
+                <LayoutGrid size={isSubRow ? 12 : 18} />
               )}
             </div>
           </div>
+        </div>
 
-          <div className="flex-1 overflow-y-auto custom-scrollbar p-1.5 space-y-0.5">
-            {TOOLBOX_CATEGORIES.map((cat) => {
-              const isActive = activeCategory === cat.index && isFlyoutOpen;
-              return (
-                <button
-                  key={cat.index}
-                  type="button"
-                  onClick={() => handleSelectCategory(cat.index)}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left ${
-                    isActive
-                      ? 'bg-[#1f2937] text-white'
-                      : 'text-slate-300 hover:bg-[#161e2e] hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: cat.color }}
-                    />
-                    <span className="truncate">{cat.name}</span>
-                  </span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="p-2 border-t border-[#1f2937] flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setNewVariableName('');
-                setIsVariableModalOpen(true);
-              }}
-              className="flex-1 flex items-center justify-center gap-1 rounded-md border border-[#1f2937] bg-[#0b0f17] px-2 py-1.5 text-[11px] font-medium text-pink-400 hover:border-pink-500/50"
-            >
-              <Plus className="w-3 h-3" />
-              <span>New Variable</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsMobileBlocksOpen(false)}
-              className="lg:hidden rounded-md border border-[#1f2937] px-2 py-1.5 text-[11px] text-slate-300"
-            >
-              Close
-            </button>
-          </div>
-        </aside>
-
-        {/* Center Blockly Canvas Area */}
-        <div className="flex-1 relative min-w-0 h-full bg-[#0e0e0e]">
-          {isFlyoutOpen && (
-            <button
-              type="button"
-              onClick={() => {
-                setIsFlyoutOpen(false);
-                setActiveCategory(null);
-              }}
-              className="absolute top-3 right-3 z-[75] flex items-center gap-1 rounded-full border border-[#374151] bg-[#111827]/95 px-2.5 py-1 text-[11px] font-medium text-slate-200 shadow-lg hover:bg-[#1f2937]"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span>Hide Blocks Flyout</span>
-            </button>
-          )}
-
-          {/* Active Market & Signal Floating Pill on Canvas */}
-          <div className="absolute top-3 left-3 z-10 pointer-events-none hidden sm:flex items-center gap-2 rounded-lg border border-[#1f2937] bg-[#111827]/90 backdrop-blur px-2.5 py-1.5 text-[11px]">
-            <MarketLogo symbol={engineState.currentSymbol || '1HZ10V'} className="w-5 h-5" />
-            <span className="font-semibold text-white">
-              {MARKET_NAMES[engineState.currentSymbol] || engineState.currentSymbol}
-            </span>
-            <span className="text-slate-400 font-mono">
-              {liveSignals.latestPrice > 0 ? liveSignals.latestPrice.toFixed(2) : '—'}
-            </span>
-            {engineState.isBotRunning && (
+        {/* Middle: Entry / Exit Spots */}
+        <div className="flex flex-col items-center space-y-1 overflow-hidden">
+          <div className="flex items-center space-x-2">
+            {isSubRow ? (
+              <div
+                className={cn(
+                  'w-2.5 h-2.5 rounded-full shrink-0',
+                  legIndex === 0 ? 'bg-[#ff444f]' : 'border border-[#aaaaaa]'
+                )}
+              />
+            ) : (
+              <div className="w-[12px] h-[12px] rounded-full bg-[#ff444f] flex items-center justify-center p-[2px] shadow-[0_0_8px_rgba(255,68,79,0.25)] shrink-0">
+                <div className="w-full h-full rounded-full bg-white" />
+              </div>
+            )}
+            {isPending && !tx.entrySpot && !tx.isVirtual ? (
+              <div className="h-3 w-16 bg-[#0a0b0d] rounded animate-pulse" />
+            ) : (
               <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                  engineState.isVirtualActive
-                    ? 'bg-amber-500/20 text-amber-300'
-                    : 'bg-emerald-500/20 text-emerald-300'
-                }`}
+                className={cn(
+                  isSubRow ? 'text-[10px]' : 'text-[12px]',
+                  'font-black text-white tracking-widest truncate'
+                )}
               >
-                {engineState.isVirtualActive ? 'Virtual' : 'Live'}
+                {formatSpotDisplay(tx.entrySpot)}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center space-x-2">
+            <div className="w-[12px] h-[12px] rounded-full border-2 border-[#444444] shrink-0 overflow-hidden relative">
+              {isPending && (
+                <motion.div
+                  className="absolute inset-0 bg-[#00a79e]"
+                  animate={{ opacity: [0.2, 0.8, 0.2] }}
+                  transition={{ duration: 0.8, repeat: Infinity }}
+                />
+              )}
+            </div>
+            {isPending && !tx.exitSpot ? (
+              <div className="h-3 w-14 bg-[#0a0b0d] rounded animate-pulse opacity-50" />
+            ) : (
+              <span
+                className={cn(
+                  isSubRow ? 'text-[9px]' : 'text-[11px]',
+                  'font-bold tracking-tight truncate',
+                  isPending ? 'text-[#00a79e]/70' : 'text-[#888888]'
+                )}
+              >
+                {formatSpotDisplay(tx.exitSpot)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Stake + P/L */}
+        <div className="flex flex-col items-end space-y-1">
+          <div
+            className={cn(
+              isSubRow ? 'text-[11px]' : 'text-[13px]',
+              'font-black text-white flex items-center gap-1.5'
+            )}
+          >
+            {Number(tx.buyPrice || 0).toFixed(2)}{' '}
+            <span className="text-[9px] text-[#888] font-bold opacity-70">{displayCurrency}</span>
+            {tx.isVirtual && (
+              <span className="text-[8px] bg-amber-500/10 text-amber-500 px-1.5 py-0.5 rounded uppercase font-black tracking-wider leading-none">
+                Virtual
               </span>
             )}
           </div>
 
-          <div ref={workspaceContainerRef} className="w-full h-full" />
+          {isPending ? (
+            <div
+              className={cn(
+                isSubRow ? 'text-[12px]' : 'text-[14px]',
+                'font-black tracking-tighter flex items-baseline gap-0.5 opacity-60 animate-[pulse_0.8s_ease-in-out_infinite]',
+                tx.profit >= 0 ? 'text-[#00a79e]' : 'text-[#ff444f]'
+              )}
+            >
+              <span>
+                {tx.profit >= 0 ? '+' : ''}
+                {Number(tx.profit || 0).toFixed(2)}
+              </span>
+              <span className="text-[9px] font-bold">{displayCurrency}</span>
+            </div>
+          ) : (
+            <div className="flex flex-col items-end">
+              <div
+                className={cn(
+                  isSubRow ? 'text-[12px]' : 'text-[14px]',
+                  'font-black tracking-tighter flex items-baseline gap-0.5',
+                  tx.profit >= 0 ? 'text-[#00a79e]' : 'text-[#ff444f]'
+                )}
+              >
+                <span>
+                  {tx.profit >= 0 ? '+' : ''}
+                  {Number(tx.profit || 0).toFixed(2)}
+                </span>
+                <span className="text-[9px] font-bold">{displayCurrency}</span>
+              </div>
+              {tx.isVirtual && (
+                <span className="text-[8px] text-[#aaaaaa]/60 uppercase font-black tracking-wider mt-0.5">
+                  Virtual Trade
+                </span>
+              )}
+            </div>
+          )}
         </div>
+      </div>
+    );
+  };
 
-        {/* Right Run Panel Drawer */}
-        {isRunPanelOpen && (
-          <aside className="fixed inset-y-14 right-0 z-[75] lg:static lg:z-20 w-full sm:w-[390px] xl:w-[420px] shrink-0 flex flex-col border-l border-[#1f2937] bg-[#111827] shadow-2xl">
-            {/* Drawer Header & Status Bar */}
-            <div className="shrink-0 border-b border-[#1f2937] p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  {engineState.isBotRunning ? (
-                    <button
-                      type="button"
-                      onClick={handleStopBot}
-                      className="flex items-center gap-1.5 rounded-lg bg-[#ff444f] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#e63a44]"
-                    >
-                      <Square className="w-3 h-3 fill-current" />
-                      <span>Stop</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleRunBot}
-                      className="flex items-center gap-1.5 rounded-lg bg-[#00a79e] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#00948c]"
-                    >
-                      <Play className="w-3 h-3 fill-current" />
-                      <span>Run</span>
-                    </button>
-                  )}
+  return (
+    <div className="flex flex-col h-[calc(100dvh-122px)] md:h-[calc(100dvh-64px)] bg-[#0e0e0e] text-white overflow-hidden font-sans relative select-none">
+      {/* Subtle Toast Banner */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            className={cn(
+              'fixed top-16 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-lg border text-xs font-bold shadow-2xl flex items-center gap-2',
+              toast.type === 'error'
+                ? 'bg-[#2a0f14] border-[#ff444f]/60 text-[#ff9aa2]'
+                : toast.type === 'success'
+                ? 'bg-[#082422] border-[#00a79e]/60 text-[#5eead4]'
+                : 'bg-[#151717] border-[#2d2f2f] text-white'
+            )}
+          >
+            <span>{toast.text}</span>
+            <button onClick={() => setToast(null)} className="opacity-70 hover:opacity-100">
+              <X size={14} />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          engineState.isBotRunning
-                            ? engineState.isVirtualActive
-                              ? 'bg-amber-400 animate-pulse'
-                              : 'bg-emerald-400 animate-pulse'
-                            : 'bg-slate-500'
-                        }`}
+      <div className="flex flex-1 overflow-hidden relative">
+        {/* Left Sidebar (Blocks Menu) */}
+        <AnimatePresence>
+          {isToolboxVisible && (
+            <motion.aside
+              key="sidebar-toolbox"
+              initial={isMobile ? { x: -64 } : { width: 0 }}
+              animate={isMobile ? { x: 0 } : { width: 256 }}
+              exit={isMobile ? { x: -64 } : { width: 0 }}
+              transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+              className={cn(
+                'border-r border-[#2d2f2f] bg-[#151717] flex flex-col shrink-0 overflow-hidden shadow-2xl lg:shadow-none',
+                'fixed top-16 bottom-[58px] md:bottom-0 left-0 w-16 z-30 lg:w-64 lg:static lg:inset-auto lg:h-full'
+              )}
+            >
+              <div className="p-2 lg:p-4 shrink-0">
+                <div className="flex items-center justify-center mb-4 lg:hidden">
+                  <button
+                    onClick={() => setIsToolboxVisible(false)}
+                    className="p-1 text-[#aaaaaa] hover:text-white"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+                <button
+                  onClick={() => setIsQuickStrategyModalOpen(true)}
+                  className="w-full bg-[#ff444f] hover:bg-[#ff444f]/90 text-white font-bold py-2 lg:py-2.5 rounded transition-colors mb-4 flex items-center justify-center shadow-md active:scale-95 cursor-pointer"
+                >
+                  <Zap size={18} className="lg:mr-2" />
+                  <span className="hidden lg:inline">Quick strategy</span>
+                </button>
+
+                <div className="hidden lg:flex items-center justify-between text-sm font-bold mb-2 px-1 text-[#aaaaaa]">
+                  <span>Blocks menu</span>
+                  <ChevronRight size={16} className="rotate-90" />
+                </div>
+
+                <div className="relative mb-2 hidden lg:block">
+                  <Search
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#aaaaaa]"
+                    size={16}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full bg-[#0e0e0e] border border-[#2d2f2f] rounded py-2 pl-10 pr-4 text-sm text-white focus:outline-none focus:border-[#ff444f] transition-colors"
+                  />
+                </div>
+              </div>
+
+              <nav className="flex-1 overflow-y-auto custom-scrollbar">
+                {TOOLBOX_MENU_ITEMS.filter(
+                  (item) =>
+                    item.label.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                    item.subcategories?.some((sub) =>
+                      sub.label.toLowerCase().includes(searchQuery.toLowerCase())
+                    )
+                ).map((item) => {
+                  const isExpanded = expandedCategories.includes(item.label);
+                  const hasSubcategories = Boolean(item.subcategories);
+                  const Icon = item.icon;
+
+                  return (
+                    <div key={item.label} className="border-b border-[#2d2f2f]/50">
+                      <button
+                        onClick={() => {
+                          handleCategoryClick(item.label, item.index);
+                          if (hasSubcategories) {
+                            toggleExpand(item.label);
+                          }
+                        }}
+                        className={cn(
+                          'w-full flex items-center justify-center lg:justify-between px-2 lg:px-4 py-3 text-sm transition-colors hover:bg-[#1a1c1c] cursor-pointer',
+                          activeCategory === item.label
+                            ? 'text-white bg-[#1a1c1c]'
+                            : 'text-[#aaaaaa] hover:text-white'
+                        )}
+                        title={item.label}
+                      >
+                        <div className="flex items-center">
+                          <Icon size={18} className="lg:mr-3 shrink-0" />
+                          <span className="hidden lg:inline truncate max-w-[140px]">
+                            {item.label}
+                          </span>
+                        </div>
+                        {hasSubcategories && (
+                          <ChevronRight
+                            size={16}
+                            className={cn(
+                              'hidden lg:block transition-transform',
+                              isExpanded && 'rotate-90'
+                            )}
+                          />
+                        )}
+                      </button>
+
+                      {hasSubcategories && isExpanded && item.subcategories && (
+                        <div className="bg-[#0e0e0e]/50 py-1 hidden lg:block">
+                          {item.subcategories.map((sub) => (
+                            <button
+                              key={sub.label}
+                              onClick={() =>
+                                handleCategoryClick(sub.label, sub.targetIndex, true, sub.targetIndex)
+                              }
+                              className={cn(
+                                'w-full text-left px-10 py-2 text-xs transition-colors hover:text-white cursor-pointer',
+                                activeCategory === sub.label
+                                  ? 'text-white font-bold'
+                                  : 'text-[#888888]'
+                              )}
+                            >
+                              {sub.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </nav>
+            </motion.aside>
+          )}
+        </AnimatePresence>
+
+        {/* Blocks Sidebar Mobile Overlay */}
+        <AnimatePresence>
+          {isToolboxVisible && isMobile && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed top-16 bottom-[58px] md:bottom-0 inset-x-0 bg-black/60 backdrop-blur-sm z-[28] lg:hidden"
+              onClick={() => setIsToolboxVisible(false)}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Workspace Area */}
+        <main className="flex-1 flex flex-col relative bg-[#0e0e0e] min-w-0">
+          {/* Top Toolbar */}
+          <div className="h-12 border-b border-[#2d2f2f] flex items-center px-2 lg:px-4 space-x-2 lg:space-x-4 bg-[#151717] shrink-0 overflow-x-auto no-scrollbar">
+            <div className="flex items-center space-x-2 border-r border-[#2d2f2f] pr-2 lg:pr-4">
+              <button
+                onClick={() => setIsToolboxVisible((v) => !v)}
+                className={cn(
+                  'flex items-center space-x-2 px-2 lg:px-3 py-1.5 rounded text-sm font-bold transition-colors cursor-pointer',
+                  isToolboxVisible
+                    ? 'bg-[#ff444f] text-white'
+                    : 'text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f]'
+                )}
+              >
+                <Layout size={18} />
+                <span className="hidden lg:inline">Blocks</span>
+              </button>
+              <button
+                onClick={() => setIsRunPanelOpen((v) => !v)}
+                className={cn(
+                  'hidden md:flex items-center space-x-2 px-2 lg:px-3 py-1.5 rounded text-sm font-bold transition-colors cursor-pointer',
+                  isRunPanelOpen
+                    ? 'bg-[#ff444f] text-white'
+                    : 'text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f]'
+                )}
+              >
+                <Activity size={18} />
+                <span className="hidden lg:inline">Run Panel</span>
+              </button>
+            </div>
+
+            <div className="flex items-center space-x-1 border-r border-[#2d2f2f] pr-2 lg:pr-4">
+              <button
+                onClick={() => {
+                  setIsSaveModalOpen(true);
+                  setShowNameError(false);
+                }}
+                className="p-2 text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f] rounded transition-colors cursor-pointer"
+                title="Save"
+              >
+                <Save size={18} />
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="p-2 text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f] rounded transition-colors cursor-pointer"
+                title="Import XML"
+              >
+                <FolderOpen size={18} />
+              </button>
+              <button
+                onClick={() => setIsQuickStrategyModalOpen(true)}
+                className="p-2 text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f] rounded transition-colors cursor-pointer"
+                title="Quick Strategy"
+              >
+                <Zap size={18} />
+              </button>
+              <button
+                onClick={() => setIsTutorialModalOpen(true)}
+                className="p-2 text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f] rounded transition-colors hidden lg:block cursor-pointer"
+                title="Tutorial"
+              >
+                <HelpCircle size={18} />
+              </button>
+            </div>
+
+            <div className="flex items-center space-x-1">
+              <button
+                onClick={handleZoomIn}
+                className="p-2 text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f] rounded transition-colors cursor-pointer"
+                title="Zoom In"
+              >
+                <Plus size={18} />
+              </button>
+              <button
+                onClick={handleZoomOut}
+                className="p-2 text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f] rounded transition-colors cursor-pointer"
+                title="Zoom Out"
+              >
+                <Minus size={18} />
+              </button>
+              <button
+                onClick={handleResetZoom}
+                className="p-2 text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f] rounded transition-colors cursor-pointer"
+                title="Reset Zoom"
+              >
+                <RotateCcw size={18} />
+              </button>
+              <button
+                onClick={() => setIsWorkspaceResetModalOpen(true)}
+                className="p-2 text-[#ff444f] hover:bg-[#ff444f]/10 rounded transition-colors cursor-pointer"
+                title="Reset Workspace"
+              >
+                <RotateCw size={18} />
+              </button>
+            </div>
+          </div>
+
+          {isWorkspaceLoading && (
+            <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#0e1117]/80 backdrop-blur-sm">
+              <div className="w-12 h-12 border-4 border-[#00a79e] border-t-transparent rounded-full animate-spin mb-4" />
+              <p className="text-white font-bold animate-pulse">Initializing Workspace...</p>
+              <p className="text-[#888888] text-xs mt-2">Loading blocks and strategy...</p>
+            </div>
+          )}
+
+          {/* Blockly Canvas */}
+          <div className="flex-1 flex flex-col min-h-0 relative overflow-hidden">
+            <div
+              ref={blocklyDiv}
+              className={cn(
+                'flex-1 w-full theme--dark',
+                activeCategory && 'flyout-open',
+                isMobile && !isRunPanelOpen && 'pb-24'
+              )}
+            />
+
+            {/* Mobile Bottom Bar */}
+            {isMobile && !isRunPanelOpen && !isAIAssistantOpen && (
+              <div className="fixed bottom-[58px] md:bottom-0 left-0 right-0 z-30 bg-[#0e0e0e] border-t border-[#2d2f2f] p-3 flex flex-col items-center gap-1 shadow-[0_-4px_20px_rgba(0,0,0,0.5)]">
+                <button
+                  onClick={() => setIsRunPanelOpen(true)}
+                  className="text-[#aaaaaa] hover:text-white transition-colors p-1"
+                >
+                  <ChevronUp size={24} />
+                </button>
+                <div className="flex w-full gap-2 items-center pr-[68px] md:pr-0">
+                  <button
+                    onClick={handleRunBot}
+                    className={cn(
+                      'flex items-center justify-center px-4 h-12 rounded font-bold text-sm transition-all min-w-[100px] cursor-pointer',
+                      engineState.isBotRunning
+                        ? 'bg-[#ff444f] text-white'
+                        : 'bg-[#00a79e] text-white'
+                    )}
+                  >
+                    {engineState.isBotRunning ? (
+                      <Square size={18} fill="currentColor" className="mr-2" />
+                    ) : (
+                      <Play size={18} fill="currentColor" className="mr-2" />
+                    )}
+                    <span>{engineState.isBotRunning ? 'Stop' : 'Run'}</span>
+                  </button>
+
+                  <div className="flex-1 h-12 border border-[#2d2f2f] rounded bg-[#151717] flex flex-col items-center justify-center relative overflow-hidden">
+                    <span className="text-[11px] text-white font-black z-10 uppercase tracking-widest px-2 truncate">
+                      {engineState.botStatus}
+                    </span>
+                    <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/40">
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${engineState.progress}%` }}
+                        className="h-full bg-[#00a79e]"
                       />
-                      <span className="text-xs font-semibold text-white truncate">
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileImport}
+            accept=".xml"
+            className="hidden"
+          />
+        </main>
+
+        {/* Right Sidebar (Run Panel) */}
+        <AnimatePresence>
+          {isRunPanelOpen && (
+            <motion.aside
+              key={isMobile ? 'sidebar-run-panel-mobile' : 'sidebar-run-panel-desktop'}
+              initial={isMobile ? { y: '100%', width: '100%' } : { width: 0 }}
+              animate={isMobile ? { y: 0, width: '100%' } : { width: 320 }}
+              exit={isMobile ? { y: '100%', width: '100%' } : { width: 0 }}
+              transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+              className={cn(
+                'border-[#2d2f2f] bg-[#151717] flex flex-col shrink-0 overflow-hidden',
+                isMobile
+                  ? 'fixed top-16 bottom-[58px] md:bottom-0 left-0 right-0 w-full z-30 shadow-2xl'
+                  : 'lg:static lg:h-full lg:border-l shadow-none'
+              )}
+            >
+              {/* Header */}
+              {isMobile ? (
+                <button
+                  type="button"
+                  onClick={() => setIsRunPanelOpen(false)}
+                  aria-label="Collapse Run Panel"
+                  className="flex items-center justify-center w-full h-10 border-b border-[#2d2f2f] bg-[#0e0e0e] text-[#aaaaaa] hover:text-white hover:bg-[#151717] transition-colors shrink-0 cursor-pointer"
+                >
+                  <ChevronDown size={22} />
+                </button>
+              ) : (
+                <div className="flex items-center h-14 border-b border-[#2d2f2f] bg-[#0e0e0e] p-2 space-x-2 shrink-0">
+                  <button
+                    onClick={handleRunBot}
+                    className={cn(
+                      'flex items-center justify-center px-4 h-10 rounded font-bold text-sm transition-all min-w-[100px] cursor-pointer',
+                      engineState.isBotRunning
+                        ? 'bg-[#ff444f] hover:bg-[#ff444f]/90 text-white'
+                        : 'bg-[#00a79e] hover:bg-[#00a79e]/90 text-white'
+                    )}
+                  >
+                    {engineState.isBotRunning ? (
+                      <Square size={16} fill="currentColor" className="mr-2" />
+                    ) : (
+                      <Play size={16} fill="currentColor" className="mr-2" />
+                    )}
+                    <span>{engineState.isBotRunning ? 'Stop' : 'Run'}</span>
+                  </button>
+                  <div className="flex-1 h-10 border border-[#2d2f2f] rounded bg-[#0e0e0e] flex flex-col items-center justify-center relative overflow-hidden group">
+                    <div className="flex items-center space-x-2 z-10 px-2 max-w-full">
+                      <span
+                        className={cn(
+                          'text-[11px] text-white font-black flex items-center tracking-[0.1em] uppercase transition-all duration-300 truncate',
+                          engineState.isBotRunning && 'opacity-90'
+                        )}
+                        style={{
+                          textShadow: '1.5px 0 #ff444f, -1.5px 0 #00a79e',
+                        }}
+                      >
                         {engineState.botStatus}
                       </span>
                     </div>
-                    <p className="text-[10px] text-slate-400 truncate">
-                      {connected && account?.connected
-                        ? `${account.accountType} (${account.loginId}) • ${account.balance.toFixed(2)} ${currency}`
-                        : 'Not Connected — Connect Token'}
+
+                    {engineState.isBotRunning && (
+                      <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-[#1a1c1c]">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${engineState.progress}%` }}
+                          transition={{ duration: 0.3, ease: 'easeOut' }}
+                          className="h-full bg-[#00a79e] relative"
+                        >
+                          {engineState.progress > 0 && engineState.progress < 100 && (
+                            <motion.div
+                              animate={{ scale: [1, 1.25, 1] }}
+                              transition={{ repeat: Infinity, duration: 1 }}
+                              className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 bg-[#ff444f] rounded-full shadow-[0_0_10px_rgba(255,68,79,0.8)] z-20"
+                            />
+                          )}
+                        </motion.div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* RunPanel Tabs */}
+              <div className="flex border-b border-[#2d2f2f] h-12 bg-[#151717] shrink-0">
+                {(
+                  [
+                    { id: 'summary', label: 'Summary' },
+                    { id: 'analysis', label: 'Analysis' },
+                    { id: 'transactions', label: 'Transactions' },
+                    { id: 'journal', label: 'Journal' },
+                  ] as Array<{ id: RunPanelTab; label: string }>
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={cn(
+                      'flex-1 flex items-center justify-center text-xs sm:text-sm font-bold transition-colors relative cursor-pointer',
+                      activeTab === tab.id ? 'text-white' : 'text-[#aaaaaa] hover:text-white'
+                    )}
+                  >
+                    {tab.label}
+                    {activeTab === tab.id && (
+                      <div className="absolute bottom-0 left-3 right-3 h-0.5 bg-[#ff444f]" />
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {/* RunPanel Tab Content */}
+              <div className="flex-1 overflow-y-auto custom-scrollbar bg-[#151717] min-h-0">
+                {activeTab === 'summary' && (
+                  <div className="p-4 space-y-4">
+                    <div className="bg-[#0e0e0e] p-4 rounded border border-[#2d2f2f]">
+                      <h4 className="text-xs font-bold text-[#aaaaaa] mb-3 uppercase tracking-wider">
+                        Account Summary
+                      </h4>
+                      <div className="space-y-2">
+                        <div className="flex justify-between">
+                          <span className="text-xs text-[#888888]">Active Market</span>
+                          <span className="text-xs font-bold text-white truncate max-w-[160px]">
+                            {analysisData.symbolName}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-xs text-[#888888]">Total Runs</span>
+                          <span className="text-xs font-bold text-white">{stats.noOfRuns}</span>
+                        </div>
+                        <div className="flex justify-between items-center h-4">
+                          <span className="text-xs text-[#888888]">Trading Mode</span>
+                          <div className="flex items-center gap-1.5">
+                            {botEngine.isContinuousTradingActive() && (
+                              <span
+                                className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                                title="Continuous Real Trading after signal is active"
+                              >
+                                CONT AFTER SIGNAL
+                              </span>
+                            )}
+                            <span
+                              className={cn(
+                                'text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider',
+                                botEngine.getVirtualMode() === 'virtual'
+                                  ? 'bg-[#818cf8]/20 text-[#818cf8]'
+                                  : 'bg-[#ff444f]/20 text-[#ff444f]'
+                              )}
+                            >
+                              {botEngine.getVirtualMode()}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex justify-between items-center h-4">
+                          <span className="text-xs text-[#888888]">Current Balance</span>
+                          <div className="flex items-center space-x-2">
+                            {accountIsDemo && connected && (
+                              <button
+                                onClick={() => setIsDemoResetModalOpen(true)}
+                                className="text-[10px] bg-[#2d2f2f] hover:bg-[#3d3f3f] text-[#aaaaaa] hover:text-white px-2 py-0.5 rounded transition-colors cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                            {!connected && !engineState.isBotRunning ? (
+                              <div className="h-3 w-16 bg-[#1f2121] rounded relative overflow-hidden">
+                                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-[rgba(212,175,55,0.25)] to-transparent bg-[length:200%_100%] animate-[moveShimmer_1.5s_infinite_linear]" />
+                              </div>
+                            ) : (
+                              <span className="text-xs font-bold text-white">
+                                {displayBalance.toFixed(2)} {displayCurrency}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs text-[#888888]">Total Profit/Loss</span>
+                            <button
+                              type="button"
+                              onClick={() => botEngine.resetStats()}
+                              title="Clear Total Profit & Stats"
+                              className="p-0.5 text-[#888888] hover:text-[#ff444f] transition-colors cursor-pointer"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                          <span
+                            className={cn(
+                              'text-xs font-bold',
+                              stats.totalProfit > 0
+                                ? 'text-[#00a79e]'
+                                : stats.totalProfit < 0
+                                ? 'text-[#ff444f]'
+                                : 'text-white'
+                            )}
+                          >
+                            {Number(stats.totalProfit || 0).toFixed(2)} {displayCurrency}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-xs text-[#888888]">Total Payout</span>
+                          <span className="text-xs font-bold text-white">
+                            {Number(stats.totalPayout || 0).toFixed(2)} {displayCurrency}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-xs text-[#888888]">Win Rate</span>
+                          <span className="text-xs font-bold text-white">
+                            {stats.noOfRuns > 0
+                              ? ((stats.contractsWon / stats.noOfRuns) * 100).toFixed(1)
+                              : 0}
+                            %
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-[#0e0e0e] p-4 rounded border border-[#2d2f2f]">
+                      <h4 className="text-xs font-bold text-[#aaaaaa] mb-3 uppercase tracking-wider">
+                        Trade Limits
+                      </h4>
+                      <div className="space-y-4">
+                        <div className="space-y-1.5">
+                          <label className="text-[10px] text-[#888888] uppercase font-bold">
+                            Take Profit ({displayCurrency})
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={Number.isNaN(takeProfit) ? '' : takeProfit}
+                            onChange={(e) => {
+                              const val = parseFloat(e.target.value);
+                              setTakeProfit(Number.isNaN(val) ? 0 : Math.max(0, val));
+                            }}
+                            placeholder="0 (Disabled)"
+                            className="w-full bg-[#151717] border border-[#2d2f2f] rounded p-2 text-xs text-white outline-none focus:border-[#00a79e] transition-colors"
+                            disabled={engineState.isBotRunning}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-[10px] text-[#888888] uppercase font-bold">
+                            Stop Loss ({displayCurrency})
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={Number.isNaN(stopLoss) ? '' : stopLoss}
+                            onChange={(e) => {
+                              const val = parseFloat(e.target.value);
+                              setStopLoss(Number.isNaN(val) ? 0 : Math.max(0, val));
+                            }}
+                            placeholder="0 (Disabled)"
+                            className="w-full bg-[#151717] border border-[#2d2f2f] rounded p-2 text-xs text-white outline-none focus:border-[#ff444f] transition-colors"
+                            disabled={engineState.isBotRunning}
+                          />
+                        </div>
+                        <p className="text-[9px] text-[#555555] italic">
+                          Set above 0 to automatically stop when these limits are reached.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="bg-[#0e0e0e] p-4 rounded border border-[#2d2f2f]">
+                      <h4 className="text-xs font-bold text-[#aaaaaa] mb-3 uppercase tracking-wider">
+                        Last Contract
+                      </h4>
+                      {engineState.trades.length > 0 ? (
+                        <div className="space-y-2">
+                          <div className="flex justify-between">
+                            <span className="text-xs text-[#888888]">Result</span>
+                            <span
+                              className={cn(
+                                'text-xs font-bold',
+                                engineState.trades[0].status === 'won'
+                                  ? 'text-[#00a79e]'
+                                  : engineState.trades[0].status === 'lost'
+                                  ? 'text-[#ff444f]'
+                                  : 'text-amber-400'
+                              )}
+                            >
+                              {engineState.trades[0].status.toUpperCase()}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-xs text-[#888888]">Profit</span>
+                            <span
+                              className={cn(
+                                'text-xs font-bold',
+                                engineState.trades[0].profit >= 0
+                                  ? 'text-[#00a79e]'
+                                  : 'text-[#ff444f]'
+                              )}
+                            >
+                              {Number(engineState.trades[0].profit || 0).toFixed(2)}{' '}
+                              {displayCurrency}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-[#555] italic">No contracts yet</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'analysis' && (
+                  <div className="p-4 space-y-4">
+                    {/* Auto Reset & Start After Take Profit */}
+                    <div
+                      className={cn(
+                        'p-3.5 rounded-xl border flex flex-col gap-3 transition-all',
+                        autoRestartAfterTp
+                          ? 'border-emerald-500/40 bg-emerald-950/20 shadow-lg shadow-emerald-500/5'
+                          : 'bg-[#0e0e0e] border-[#2d2f2f]'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            disabled={engineState.isBotRunning}
+                            onClick={() => {
+                              if (!engineState.isBotRunning && activeSessionProfit !== 0) {
+                                handleResetSessionProfit();
+                              }
+                            }}
+                            className={cn(
+                              'w-8 h-8 rounded-lg flex items-center justify-center border shrink-0 transition-all',
+                              autoRestartAfterTp
+                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                                : 'bg-[#141622] border-[#292c3d] text-slate-400',
+                              !engineState.isBotRunning &&
+                                activeSessionProfit !== 0 &&
+                                'cursor-pointer hover:border-emerald-400 hover:text-white'
+                            )}
+                            title={
+                              !engineState.isBotRunning && activeSessionProfit !== 0
+                                ? 'Click to reset session profit counter'
+                                : undefined
+                            }
+                          >
+                            <RotateCcw size={15} />
+                          </button>
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-bold font-mono text-white">
+                                Auto Reset & Start After TP
+                              </span>
+                              <span
+                                className={cn(
+                                  'px-1.5 py-0.2 rounded text-[9px] font-mono font-bold uppercase',
+                                  autoRestartAfterTp
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                    : 'bg-slate-800 text-slate-400'
+                                )}
+                              >
+                                {autoRestartAfterTp ? 'ENABLED' : 'OFF'}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-400 mt-0.5">
+                              Automatically resets & restarts after Take Profit until Overall TP is reached
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={engineState.isBotRunning}
+                          onClick={() => setAutoRestartAfterTp((v) => !v)}
+                          className={cn(
+                            'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50',
+                            autoRestartAfterTp ? 'bg-emerald-500' : 'bg-zinc-700'
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out mt-0.5 ml-0.5',
+                              autoRestartAfterTp ? 'translate-x-4' : 'translate-x-0'
+                            )}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="pt-2 border-t border-[#2d2f2f] space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <label className="text-[10px] font-mono font-semibold text-slate-300 flex items-center gap-1">
+                            <Target size={12} className="text-emerald-400" />
+                            <span>Overall TP Limit ($):</span>
+                          </label>
+                          <span
+                            className={cn(
+                              'text-[10px] font-mono font-semibold',
+                              activeSessionProfit > 0
+                                ? 'text-emerald-300'
+                                : activeSessionProfit < 0
+                                ? 'text-rose-400'
+                                : 'text-slate-300'
+                            )}
+                          >
+                            {activeSessionProfit >= 0
+                              ? `+$${activeSessionProfit.toFixed(2)}`
+                              : `-$${Math.abs(activeSessionProfit).toFixed(2)}`}{' '}
+                            / ${autoRestartMaxTp.toFixed(2)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <div className="relative flex-1">
+                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-mono font-bold">
+                              $
+                            </span>
+                            <input
+                              type="number"
+                              step="1"
+                              min="1"
+                              disabled={engineState.isBotRunning}
+                              value={autoRestartMaxTp}
+                              onChange={(e) =>
+                                setAutoRestartMaxTp(
+                                  Math.max(1, parseFloat(e.target.value) || 50)
+                                )
+                              }
+                              className="w-full pl-5 pr-2 py-1 bg-[#12141f] border border-[#232638] rounded-lg text-xs font-mono text-emerald-300 font-bold focus:outline-none focus:border-emerald-500/60 disabled:opacity-50"
+                            />
+                          </div>
+                          {[20, 50, 100, 200].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              disabled={engineState.isBotRunning}
+                              onClick={() => setAutoRestartMaxTp(preset)}
+                              className={cn(
+                                'px-1.5 py-1 rounded border text-[9px] font-mono font-semibold transition-all disabled:opacity-50 cursor-pointer',
+                                autoRestartMaxTp === preset
+                                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-bold'
+                                  : 'bg-[#141622] border-[#292c3d] text-slate-400 hover:text-white'
+                              )}
+                            >
+                              +${preset}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Real-Time Alarm Scheduler */}
+                    <div className="bg-[#0e0e0e] p-4 rounded border border-[#2d2f2f] space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Bell
+                            className={cn(
+                              'w-4 h-4',
+                              isAlarmSchedulerEnabled
+                                ? 'text-[#ff444f] animate-pulse'
+                                : 'text-slate-500'
+                            )}
+                          />
+                          <span className="text-[11px] font-bold text-[#aaaaaa] uppercase tracking-wider">
+                            Alarm Scheduler
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {isAlarmSchedulerEnabled ? (
+                            <span className="font-mono text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded font-bold">
+                              {currentTimeStr || '00:00:00'}
+                            </span>
+                          ) : (
+                            <span className="text-[9px] text-slate-500 bg-slate-800/60 px-1.5 py-0.5 rounded font-bold uppercase">
+                              Off
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setIsAlarmSchedulerEnabled((v) => !v)}
+                            className={cn(
+                              'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
+                              isAlarmSchedulerEnabled ? 'bg-[#ff444f]' : 'bg-[#2d2f2f]'
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                                isAlarmSchedulerEnabled ? 'translate-x-4' : 'translate-x-0'
+                              )}
+                            />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isAlarmSchedulerEnabled && (
+                        <div className="space-y-3 pt-2 border-t border-[#2d2f2f]">
+                          <form onSubmit={handleAddAlarm} className="space-y-2">
+                            <div className="grid grid-cols-2 gap-2">
+                              <input
+                                type="time"
+                                step="1"
+                                value={newAlarmTime}
+                                onChange={(e) => setNewAlarmTime(e.target.value)}
+                                className="w-full bg-[#151717] border border-[#2d2f2f] text-white text-xs font-mono font-bold rounded px-2 py-1.5 outline-none focus:border-[#ff444f]"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Label"
+                                value={newAlarmLabel}
+                                onChange={(e) => setNewAlarmLabel(e.target.value)}
+                                className="w-full bg-[#151717] border border-[#2d2f2f] text-white text-xs font-bold rounded px-2 py-1.5 outline-none focus:border-[#ff444f]"
+                              />
+                            </div>
+                            <button
+                              type="submit"
+                              className="w-full py-1.5 bg-[#ff444f]/10 hover:bg-[#ff444f]/20 border border-[#ff444f]/30 text-[#ff444f] font-bold text-[11px] uppercase tracking-wider rounded transition-all flex items-center justify-center gap-1 cursor-pointer"
+                            >
+                              <Plus size={13} />
+                              <span>Add Alarm Schedule</span>
+                            </button>
+                          </form>
+
+                          <div className="space-y-1.5 max-h-[150px] overflow-y-auto custom-scrollbar">
+                            {alarms.length === 0 ? (
+                              <div className="text-center py-2 text-[10px] text-[#555555] italic">
+                                No alarms set.
+                              </div>
+                            ) : (
+                              alarms.map((alarm) => (
+                                <div
+                                  key={alarm.id}
+                                  className={cn(
+                                    'flex items-center justify-between p-2 rounded border text-xs',
+                                    alarm.enabled
+                                      ? 'bg-[#151717] border-[#2d2f2f] text-white'
+                                      : 'bg-[#0e0e0e] border-[#222428] text-slate-500 opacity-60'
+                                  )}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <Clock
+                                      size={13}
+                                      className={
+                                        alarm.enabled
+                                          ? 'text-[#ff444f] shrink-0'
+                                          : 'text-slate-600 shrink-0'
+                                      }
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="font-mono font-bold text-xs">
+                                        {alarm.time}
+                                      </div>
+                                      {alarm.label && (
+                                        <div className="text-[9px] text-[#888888] truncate">
+                                          {alarm.label}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleAlarm(alarm.id)}
+                                      className={cn(
+                                        'px-2 py-0.5 text-[9px] font-bold uppercase rounded border cursor-pointer',
+                                        alarm.enabled
+                                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                                          : 'bg-slate-800/50 border-slate-700 text-slate-400'
+                                      )}
+                                    >
+                                      {alarm.enabled ? 'ON' : 'OFF'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteAlarm(alarm.id)}
+                                      className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Tick Analysis & Live Tool Signals */}
+                    <div className="bg-[#0e0e0e] p-4 rounded border border-[#2d2f2f]">
+                      <h4 className="text-xs font-bold text-[#aaaaaa] mb-3 uppercase tracking-wider">
+                        Tick Analysis
+                      </h4>
+                      <div className="space-y-3">
+                        <div className="flex justify-between items-center">
+                          <span className="text-[11px] text-[#888888]">Symbol</span>
+                          <div className="flex items-center space-x-2">
+                            <div className="scale-75 origin-right">
+                              <MarketLogo symbol={analysisData.symbol} />
+                            </div>
+                            <span className="text-xs font-bold text-white truncate max-w-[140px]">
+                              {analysisData.symbolName}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-[11px] text-[#888888]">Pip Size</span>
+                          <span className="text-xs font-bold text-white">
+                            {analysisData.pipSize}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-[11px] text-[#888888]">Last Tick</span>
+                          <span className="text-xs font-bold text-[#00a79e]">
+                            {analysisData.lastTick ? analysisData.lastTick.toFixed(2) : '0.00'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-[11px] text-[#888888]">Last Digit</span>
+                          <div className="w-8 h-8 rounded-full bg-[#2d2f2f] flex items-center justify-center border border-[#ff444f]/30">
+                            <span className="text-sm font-bold text-[#ff444f]">
+                              {analysisData.lastDigit ?? '-'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2.5 pt-3 border-t border-[#2d2f2f] mt-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold text-[#aaaaaa] uppercase tracking-wider">
+                              Analysis Tool Signals
+                            </span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-[#00a79e]/15 text-[#00a79e] border border-[#00a79e]/30">
+                              Live Sync
+                            </span>
+                          </div>
+
+                          {/* Over/Under Signal */}
+                          <div className="p-2.5 rounded-lg bg-[#141617] border border-[#262829] space-y-1.5">
+                            <div className="flex justify-between items-center">
+                              <div className="flex items-center space-x-1.5">
+                                <Compass className="w-3.5 h-3.5 text-[#00a79e]" />
+                                <span className="text-[10px] text-white font-bold uppercase tracking-wider">
+                                  Over / Under
+                                </span>
+                              </div>
+                              <span
+                                className={cn(
+                                  'text-[10px] font-black px-2 py-0.5 rounded font-mono',
+                                  analysisData.ouSig.direction === 'OVER'
+                                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                    : analysisData.ouSig.direction === 'UNDER'
+                                    ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30'
+                                    : 'bg-[#2d2f2f] text-[#888888]'
+                                )}
+                              >
+                                {analysisData.ouSig.direction === 'OVER'
+                                  ? 'BUY OVER 1'
+                                  : analysisData.ouSig.direction === 'UNDER'
+                                  ? 'BUY UNDER 8'
+                                  : 'NEUTRAL'}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[9px] text-[#777777] font-mono pt-1 border-t border-[#222425]">
+                              <span>
+                                O: {Math.round(analysisData.ouSig.overPct)}% | U:{' '}
+                                {Math.round(analysisData.ouSig.underPct)}%
+                              </span>
+                              <span className="text-[#00a79e] font-semibold">
+                                Net: {analysisData.ouSig.netConfidence}%
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Differ Signal */}
+                          <div className="p-2.5 rounded-lg bg-[#141617] border border-[#262829] space-y-1.5">
+                            <div className="flex justify-between items-center">
+                              <div className="flex items-center space-x-1.5">
+                                <Target className="w-3.5 h-3.5 text-purple-400" />
+                                <span className="text-[10px] text-white font-bold uppercase tracking-wider">
+                                  Differs Target
+                                </span>
+                              </div>
+                              <span className="text-[10px] font-black px-2 py-0.5 rounded font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                                Avoid {analysisData.differSig.prediction}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[9px] text-[#777777] font-mono pt-1 border-t border-[#222425]">
+                              <span>Freq: {analysisData.differSig.pct.toFixed(1)}%</span>
+                              <span className="text-emerald-400 font-semibold">
+                                {analysisData.differSig.confidence}% Conf
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Accumulator */}
+                          <div className="p-2.5 rounded-lg bg-[#141617] border border-[#262829] space-y-1.5">
+                            <div className="flex justify-between items-center">
+                              <div className="flex items-center space-x-1.5">
+                                <Activity className="w-3.5 h-3.5 text-blue-400" />
+                                <span className="text-[10px] text-white font-bold uppercase tracking-wider">
+                                  Accumulator
+                                </span>
+                              </div>
+                              <span
+                                className={cn(
+                                  'text-[10px] font-black px-2 py-0.5 rounded font-mono',
+                                  analysisData.accuSig.isNeutral5050
+                                    ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/50 animate-pulse'
+                                    : 'bg-[#2d2f2f] text-slate-400'
+                                )}
+                              >
+                                {analysisData.accuSig.isNeutral5050
+                                  ? 'BUY ACCU (50/50)'
+                                  : analysisData.accuSig.action}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[9px] text-[#777777] font-mono pt-1 border-t border-[#222425]">
+                              <span>
+                                Up: {analysisData.accuSig.upPressure}% | Down:{' '}
+                                {analysisData.accuSig.downPressure}%
+                              </span>
+                              <span className="text-amber-400 font-bold">
+                                Noise: {analysisData.accuNoiseSig.metrics.noiseScore}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Trend & Classic Digits */}
+                          <div className="pt-2 border-t border-[#222425] space-y-2">
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-[#888888] uppercase font-bold">
+                                Trend Signal
+                              </span>
+                              <span
+                                className={cn(
+                                  'text-[10px] font-bold px-2 py-0.5 rounded',
+                                  analysisData.riseFallLabel === 'RISE'
+                                    ? 'bg-[#00a79e]/20 text-[#00a79e]'
+                                    : analysisData.riseFallLabel === 'FALL'
+                                    ? 'bg-[#ff444f]/20 text-[#ff444f]'
+                                    : 'bg-[#2d2f2f] text-[#aaaaaa]'
+                                )}
+                              >
+                                {analysisData.riseFallLabel}
+                              </span>
+                            </div>
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-[#888888] uppercase font-bold">
+                                Even/Odd Balance
+                              </span>
+                              <span
+                                className={cn(
+                                  'text-[10px] font-bold px-2 py-0.5 rounded',
+                                  analysisData.evenOddLabel === 'EVEN'
+                                    ? 'bg-[#00a79e]/20 text-[#00a79e]'
+                                    : analysisData.evenOddLabel === 'ODD'
+                                    ? 'bg-[#ff444f]/20 text-[#ff444f]'
+                                    : 'bg-[#2d2f2f] text-[#aaaaaa]'
+                                )}
+                              >
+                                {analysisData.evenOddLabel}
+                              </span>
+                            </div>
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-[#888888] uppercase font-bold">
+                                Most Frequent Digit
+                              </span>
+                              <span className="text-xs font-bold text-white bg-[#2d2f2f] w-6 h-6 flex items-center justify-center rounded-full">
+                                {analysisData.mostFrequent}
+                              </span>
+                            </div>
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-[#888888] uppercase font-bold">
+                                Least Frequent Digit
+                              </span>
+                              <span className="text-xs font-bold text-white bg-[#ff444f]/20 w-6 h-6 flex items-center justify-center rounded-full border border-[#ff444f]/30">
+                                {analysisData.leastFrequent}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Digit Distribution Circles */}
+                    <div className="bg-[#0e0e0e] p-4 rounded border border-[#2d2f2f]">
+                      <h4 className="text-xs font-bold text-[#aaaaaa] mb-4 uppercase tracking-wider">
+                        Digit Distribution (Last 200)
+                      </h4>
+                      <div className="grid grid-cols-5 gap-y-6 gap-x-2 mt-2 pb-2">
+                        {(() => {
+                          const total = analysisData.digitStats.reduce((a, b) => a + b, 0);
+                          if (total === 0) {
+                            return (
+                              <div className="col-span-5 text-center py-4 text-[#555] text-xs italic">
+                                Waiting for tick data...
+                              </div>
+                            );
+                          }
+                          const sorted = analysisData.digitStats
+                            .map((c, i) => ({ digit: i, count: c }))
+                            .sort((a, b) => a.count - b.count);
+                          const leastDigit = sorted[0].digit;
+                          const secondLeastDigit = sorted[1].digit;
+                          const mostDigit = sorted[9].digit;
+                          const secondMostDigit = sorted[8].digit;
+
+                          return analysisData.digitStats.map((count, digit) => {
+                            const pct = total > 0 ? (count / total) * 100 : 0;
+                            const isLeast = digit === leastDigit;
+                            const isSecondLeast = digit === secondLeastDigit;
+                            const isMost = digit === mostDigit;
+                            const isSecondMost = digit === secondMostDigit;
+                            const isLatest = analysisData.lastDigit === digit;
+
+                            return (
+                              <div key={digit} className="flex flex-col items-center relative">
+                                <div
+                                  className={cn(
+                                    'w-11 h-11 rounded-full border-[2.5px] flex flex-col items-center justify-center bg-[#111213] transition-colors relative z-10 shadow-lg',
+                                    isLeast
+                                      ? 'border-[#ff444f]'
+                                      : isSecondLeast
+                                      ? 'border-[#f59e0b]'
+                                      : isMost
+                                      ? 'border-[#00a79e]'
+                                      : isSecondMost
+                                      ? 'border-[#3b82f6]'
+                                      : 'border-[#2d2f2f]'
+                                  )}
+                                >
+                                  <span className="text-[12px] font-black text-white leading-none">
+                                    {digit}
+                                  </span>
+                                  <span className="text-[8px] text-slate-400 font-medium leading-none mt-1">
+                                    {pct.toFixed(1)}%
+                                  </span>
+                                </div>
+                                {isLatest && (
+                                  <motion.div
+                                    initial={{ opacity: 0, y: -5 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    className="absolute -bottom-4 text-[#ff444f] text-[10px]"
+                                  >
+                                    ▲
+                                  </motion.div>
+                                )}
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                    </div>
+
+                    {/* Recent Ticks */}
+                    <div className="bg-[#0e0e0e] p-4 rounded border border-[#2d2f2f]">
+                      <h4 className="text-xs font-bold text-[#aaaaaa] mb-3 uppercase tracking-wider">
+                        Recent Ticks
+                      </h4>
+                      <div className="h-24 flex items-end space-x-0.5">
+                        {(() => {
+                          const displayTicks = analysisData.ticks.slice(-80);
+                          if (displayTicks.length === 0) return null;
+                          const min = Math.min(...displayTicks);
+                          const max = Math.max(...displayTicks);
+                          const range = max - min;
+                          return displayTicks.map((tick, i) => {
+                            const height = range > 0 ? ((tick - min) / range) * 100 : 50;
+                            return (
+                              <div
+                                key={i}
+                                className="flex-1 bg-[#00a79e]/30 hover:bg-[#00a79e] transition-colors rounded-t-sm"
+                                style={{ height: `${Math.max(5, height)}%` }}
+                                title={tick.toString()}
+                              />
+                            );
+                          });
+                        })()}
+                      </div>
+                      <div className="flex justify-between mt-2">
+                        <span className="text-[9px] text-[#555]">
+                          {analysisData.ticks[0]?.toFixed(2) || '--'}
+                        </span>
+                        <span className="text-[9px] text-[#555]">
+                          {analysisData.ticks[analysisData.ticks.length - 1]?.toFixed(2) || '--'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'transactions' && (
+                  <div className="flex flex-col h-full">
+                    <div className="p-4 flex justify-between items-center bg-[#151717]/50 border-b border-[#2d2f2f] shrink-0">
+                      <button
+                        onClick={() => {
+                          const data = JSON.stringify(engineState.trades, null, 2);
+                          const blob = new Blob([data], { type: 'application/json' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `transactions-${Date.now()}.json`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        }}
+                        className="flex items-center space-x-2 px-3 py-1.5 border border-[#2d2f2f] rounded text-[10px] font-bold text-[#aaaaaa] hover:text-white hover:bg-[#2d2f2f] transition-colors cursor-pointer"
+                      >
+                        <Download size={12} />
+                        <span>Export All</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 px-4 py-2 text-[10px] uppercase tracking-wider font-bold text-[#aaaaaa] border-b border-[#2d2f2f] shrink-0">
+                      <span>Type</span>
+                      <span className="text-center">Entry/Exit spot</span>
+                      <span className="text-right">Buy price and P/L</span>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar">
+                      <AnimatePresence initial={false}>
+                        {(() => {
+                          if (sessionTxs.length === 0) {
+                            return (
+                              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center mt-10">
+                                <Package size={64} className="text-[#2d2f2f] mb-4" />
+                                <h3 className="text-sm font-bold text-[#aaaaaa] mb-2">
+                                  There are no transactions to display
+                                </h3>
+                                <p className="text-xs text-[#555]">Here are the possible reasons:</p>
+                                <ul className="text-xs text-[#555] list-disc list-inside mt-2 space-y-0.5">
+                                  <li>The bot is not running</li>
+                                  <li>The stats are cleared</li>
+                                </ul>
+                              </div>
+                            );
+                          }
+
+                          const items: (BuilderTradeRecord | BuilderTradeRecord[])[] = [];
+                          const batchMap = new Map<string, BuilderTradeRecord[]>();
+
+                          sessionTxs.forEach((tx) => {
+                            if (tx.batchId) {
+                              if (!batchMap.has(tx.batchId)) {
+                                const batch = [tx];
+                                batchMap.set(tx.batchId, batch);
+                                items.push(batch);
+                              } else {
+                                batchMap.get(tx.batchId)!.push(tx);
+                              }
+                            } else {
+                              items.push(tx);
+                            }
+                          });
+
+                          return items.map((item) => {
+                            const isBatch = Array.isArray(item);
+                            const firstTx = isBatch ? item[0] : item;
+                            const itemId = (isBatch ? firstTx.batchId : firstTx.id) || firstTx.timestamp;
+
+                            if (isBatch) {
+                              const totalBatchProfit = item.reduce(
+                                (sum, t) => sum + Number(t.profit || 0),
+                                0
+                              );
+                              const allFinished = item.every((t) => t.status !== 'pending');
+                              return (
+                                <motion.div
+                                  key={itemId}
+                                  initial={{ x: 320, opacity: 0 }}
+                                  animate={{ x: 0, opacity: 1 }}
+                                  className="border-b border-[#2d2f2f]/30"
+                                >
+                                  <div className="px-3 py-1 flex items-center justify-between bg-[#1a1c1c]/80 border-y border-[#2d2f2f]/20">
+                                    <div className="flex items-center space-x-2">
+                                      <div className="flex -space-x-1 items-center">
+                                        <Layers size={10} className="text-[#00a79e] relative z-10" />
+                                        <Layers
+                                          size={10}
+                                          className="text-[#00a79e] opacity-40 translate-x-0.5 translate-y-0.5"
+                                        />
+                                      </div>
+                                      <span className="text-[9px] font-black text-[#00a79e] uppercase tracking-tighter">
+                                        Synced Dual Order
+                                      </span>
+                                    </div>
+                                    {allFinished ? (
+                                      <div
+                                        className={cn(
+                                          'flex items-center space-x-1.5',
+                                          totalBatchProfit >= 0 ? 'text-[#00a79e]' : 'text-[#ff444f]'
+                                        )}
+                                      >
+                                        <span className="text-[8px] font-bold uppercase opacity-50">
+                                          Combined:
+                                        </span>
+                                        <span className="text-[11px] font-black tracking-tight">
+                                          {totalBatchProfit >= 0 ? '+' : ''}
+                                          {totalBatchProfit.toFixed(2)}
+                                          <span className="text-[8px] ml-0.5 opacity-70">
+                                            {displayCurrency}
+                                          </span>
+                                        </span>
+                                      </div>
+                                    ) : (
+                                      <div className="flex items-center space-x-1.5">
+                                        <span className="text-[8px] font-black text-[#00a79e] uppercase animate-pulse">
+                                          Purchasing...
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                  {item.map((subTx, idx) =>
+                                    renderTransactionRow(subTx, true, idx)
+                                  )}
+                                </motion.div>
+                              );
+                            }
+
+                            return (
+                              <motion.div
+                                key={itemId}
+                                initial={{ x: 320, opacity: 0 }}
+                                animate={{ x: 0, opacity: 1 }}
+                                exit={{ x: -320, opacity: 0 }}
+                                transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+                              >
+                                {renderTransactionRow(item)}
+                              </motion.div>
+                            );
+                          });
+                        })()}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'journal' && (
+                  <div className="flex flex-col h-full">
+                    <div className="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar">
+                      {engineState.journals.length > 0 ? (
+                        engineState.journals.slice(0, 100).map((msg) => (
+                          <div
+                            key={msg.id}
+                            className="text-[11px] p-2 rounded bg-[#0e0e0e] border-l-2 border-[#2d2f2f]"
+                            style={{
+                              borderLeftColor:
+                                msg.type === 'error'
+                                  ? '#ff444f'
+                                  : msg.type === 'success'
+                                  ? '#00a79e'
+                                  : msg.type === 'warn'
+                                  ? '#ffc107'
+                                  : '#2196F3',
+                            }}
+                          >
+                            <div className="flex justify-between mb-1">
+                              <span className="text-[9px] text-[#555]">{msg.timestamp}</span>
+                              <span className="text-[9px] uppercase font-bold opacity-70">
+                                {msg.type}
+                              </span>
+                            </div>
+                            <p className="text-white break-words">{msg.message}</p>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="p-4 text-center text-[#aaaaaa] text-sm">
+                          Journal is empty.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Stats Footer */}
+              <div className="p-4 border-t border-[#2d2f2f] bg-[#0e0e0e] shrink-0">
+                <div className="flex justify-end mb-2 relative">
+                  <button
+                    onClick={() => setShowWhatsThis((v) => !v)}
+                    className="text-[10px] text-[#aaaaaa] hover:text-white underline decoration-dotted cursor-pointer"
+                  >
+                    What&apos;s this?
+                  </button>
+                  {showWhatsThis && (
+                    <div className="absolute bottom-5 right-0 w-60 bg-[#151717] border border-[#2d2f2f] rounded-lg p-3 text-[10px] text-[#aaaaaa] shadow-2xl z-30 leading-relaxed">
+                      Live execution metrics for the currently running Blockly strategy. Reset clears session counters without affecting your Deriv account balance.
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-y-4 mb-5">
+                  <div className="text-center">
+                    <p className="text-[11px] text-[#aaaaaa] font-bold mb-1">Total stake</p>
+                    <p className="text-xs font-bold text-white">
+                      {Number(stats.totalStake || 0).toFixed(2)} {displayCurrency}
+                    </p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-[11px] text-[#aaaaaa] font-bold mb-1">Total payout</p>
+                    <p className="text-xs font-bold text-white">
+                      {Number(stats.totalPayout || 0).toFixed(2)} {displayCurrency}
+                    </p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-[11px] text-[#aaaaaa] font-bold mb-1">No. of runs</p>
+                    <p className="text-xs font-bold text-white">{stats.noOfRuns}</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-[11px] text-[#aaaaaa] font-bold mb-1">Contracts lost</p>
+                    <p className="text-xs font-bold text-white">{stats.contractsLost}</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-[11px] text-[#aaaaaa] font-bold mb-1">Contracts won</p>
+                    <p className="text-xs font-bold text-white">{stats.contractsWon}</p>
+                  </div>
+                  <div className="text-center">
+                    <div className="flex items-center justify-center gap-1 mb-1">
+                      <p className="text-[11px] text-[#aaaaaa] font-bold">Total profit/loss</p>
+                      <button
+                        type="button"
+                        onClick={() => botEngine.resetStats()}
+                        title="Clear Total Profit & Stats"
+                        className="p-0.5 text-[#aaaaaa] hover:text-[#ff444f] transition-colors cursor-pointer"
+                      >
+                        <Trash2 size={10} />
+                      </button>
+                    </div>
+                    <p
+                      className={cn(
+                        'text-xs font-bold',
+                        stats.totalProfit > 0
+                          ? 'text-[#00a79e]'
+                          : stats.totalProfit < 0
+                          ? 'text-[#ff444f]'
+                          : 'text-white'
+                      )}
+                    >
+                      {Number(stats.totalProfit || 0).toFixed(2)} {displayCurrency}
                     </p>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsRunPanelOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1f2937]"
-                  title="Close Run Panel"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Execution Progress Bar */}
-              <div className="h-1.5 w-full rounded-full bg-[#0b0f17] overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    engineState.isVirtualActive ? 'bg-amber-500' : 'bg-[#00a79e]'
-                  }`}
-                  style={{ width: `${Math.max(engineState.isBotRunning ? 12 : 0, engineState.progress)}%` }}
-                />
-              </div>
-
-              {/* 4 Panel Tabs */}
-              <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#0b0f17] p-1 border border-[#1f2937]">
-                {(
-                  [
-                    { id: 'summary', label: 'Summary' },
-                    { id: 'transactions', label: `Trades (${engineState.trades.length})` },
-                    { id: 'journal', label: 'Journal' },
-                    { id: 'analysis', label: 'Analysis' },
-                  ] as const
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setActiveRunTab(t.id)}
-                    className={`rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
-                      activeRunTab === t.id
-                        ? 'bg-[#1f2937] text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Tab Content Area */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
-              {/* TAB 1: SUMMARY */}
-              {activeRunTab === 'summary' && (
-                <div className="space-y-3">
-                  {/* Auto Reset & Start After TP */}
-                  <div className="rounded-xl border border-[#1f2937] bg-[#0b0f17] p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <RefreshCw className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span className="text-xs font-semibold text-white">
-                          Auto Reset &amp; Start After TP
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          botEngine.setAutoRestartAfterTP(!engineState.isAutoRestartAfterTPEnabled)
-                        }
-                        className={`w-10 h-5 rounded-full transition-colors p-0.5 ${
-                          engineState.isAutoRestartAfterTPEnabled ? 'bg-emerald-500' : 'bg-slate-700'
-                        }`}
-                        aria-label="Toggle Auto Reset After Take Profit"
-                      >
-                        <div
-                          className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                            engineState.isAutoRestartAfterTPEnabled
-                              ? 'translate-x-5'
-                              : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">Overall TP Target ({currency})</span>
-                      <span className="font-mono font-semibold text-emerald-400">
-                        {engineState.currentProfit >= 0 ? '+' : ''}
-                        {engineState.currentProfit.toFixed(2)} / ${engineState.overallTP.toFixed(2)}
-                      </span>
-                    </div>
-
-                    <div className="h-1.5 rounded-full bg-[#111827] overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-500 transition-all"
-                        style={{ width: `${tpProgressPct}%` }}
-                      />
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min="0.5"
-                        step="1"
-                        value={engineState.overallTP}
-                        onChange={(e) => botEngine.setOverallTP(Number(e.target.value))}
-                        className="w-20 rounded-md border border-[#1f2937] bg-[#111827] px-2 py-1 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
-                      />
-                      {[20, 50, 100, 200].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => botEngine.setOverallTP(preset)}
-                          className={`flex-1 rounded-md border py-1 text-[10px] font-semibold transition-colors ${
-                            engineState.overallTP === preset
-                              ? 'border-emerald-500/70 bg-emerald-950/50 text-emerald-300'
-                              : 'border-[#1f2937] bg-[#111827] text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          +${preset}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Scheduled Auto-Start Alarms */}
-                  <div className="rounded-xl border border-[#1f2937] bg-[#0b0f17] p-3 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <AlarmClock className="w-4 h-4 text-[#ff444f]" />
-                        <div>
-                          <span className="block text-[11px] font-bold uppercase tracking-wide text-white">
-                            Scheduled Auto-Start
-                          </span>
-                          <span className="block text-[10px] font-mono text-slate-400">
-                            {new Date(clockTick).toLocaleTimeString()}
-                          </span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setAlarmsEnabled((v) => !v)}
-                        className={`w-10 h-5 rounded-full transition-colors p-0.5 ${
-                          alarmsEnabled ? 'bg-[#ff444f]' : 'bg-slate-700'
-                        }`}
-                        aria-label="Toggle Scheduled Alarms"
-                      >
-                        <div
-                          className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                            alarmsEnabled ? 'translate-x-5' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="time"
-                        value={newAlarmTime}
-                        onChange={(e) => setNewAlarmTime(e.target.value)}
-                        className="rounded-md border border-[#1f2937] bg-[#111827] px-2 py-1 text-xs font-mono text-white"
-                      />
-                      <input
-                        type="text"
-                        value={newAlarmLabel}
-                        onChange={(e) => setNewAlarmLabel(e.target.value)}
-                        placeholder="Alarm label (optional)"
-                        className="flex-1 min-w-0 rounded-md border border-[#1f2937] bg-[#111827] px-2 py-1 text-xs text-white placeholder:text-slate-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleAddAlarm}
-                        className="rounded-md bg-[#ff444f] p-1.5 text-white hover:bg-[#e63a44]"
-                        title="Add Alarm"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-7 gap-1">
-                      {WEEKDAY_LABELS.map((lbl, idx) => {
-                        const selected = newAlarmDays.includes(idx);
-                        return (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() =>
-                              setNewAlarmDays((prev) =>
-                                prev.includes(idx) ? prev.filter((d) => d !== idx) : [...prev, idx]
-                              )
-                            }
-                            className={`rounded py-1 text-[10px] font-bold border transition-colors ${
-                              selected
-                                ? 'border-[#ff444f]/60 bg-[#ff444f]/20 text-white'
-                                : 'border-[#1f2937] bg-[#111827] text-slate-500'
-                            }`}
-                          >
-                            {lbl}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {alarms.length === 0 ? (
-                      <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                        <Clock className="w-3 h-3" />
-                        <span>No scheduled auto-start alarms set</span>
-                      </p>
-                    ) : (
-                      <div className="space-y-1 max-h-32 overflow-y-auto custom-scrollbar">
-                        {alarms.map((alarm) => (
-                          <div
-                            key={alarm.id}
-                            className="flex items-center justify-between rounded-md border border-[#1f2937] bg-[#111827] px-2.5 py-1.5 text-[11px]"
-                          >
-                            <div className="min-w-0">
-                              <span className="font-mono font-bold text-white mr-2">{alarm.time}</span>
-                              <span className="text-slate-300 truncate">{alarm.label}</span>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <input
-                                type="checkbox"
-                                checked={alarm.enabled}
-                                onChange={(e) =>
-                                  setAlarms((prev) =>
-                                    prev.map((a) =>
-                                      a.id === alarm.id ? { ...a, enabled: e.target.checked } : a
-                                    )
-                                  )
-                                }
-                                className="accent-[#ff444f]"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setAlarms((prev) => prev.filter((a) => a.id !== alarm.id))}
-                                className="text-slate-500 hover:text-red-400"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quick Signal Snapshot Card */}
-                  <div className="rounded-xl border border-[#1f2937] bg-[#0b0f17] p-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5 text-amber-400" />
-                        Live Market Snapshot ({liveSignals.activeSym})
-                      </span>
-                      <span className="text-[11px] font-mono text-white">
-                        Win Rate: {winRate}%
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {liveSignals.recentDigits.slice(-15).map((d, i) => (
-                        <span
-                          key={i}
-                          className={`w-5 h-5 rounded flex items-center justify-center text-[11px] font-mono font-bold ${
-                            i === liveSignals.recentDigits.slice(-15).length - 1
-                              ? 'bg-blue-600 text-white'
-                              : d % 2 === 0
-                              ? 'bg-[#161e2e] text-cyan-300'
-                              : 'bg-[#1f1624] text-rose-300'
-                          }`}
-                        >
-                          {d}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 2: TRANSACTIONS */}
-              {activeRunTab === 'transactions' && (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">
-                      {engineState.trades.length} executed contract(s)
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handleExportTransactionsJson}
-                        disabled={engineState.trades.length === 0}
-                        className="flex items-center gap-1 rounded border border-[#1f2937] bg-[#0b0f17] px-2 py-1 text-[11px] text-slate-300 hover:text-white disabled:opacity-40"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>JSON</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => botEngine.resetStats()}
-                        className="flex items-center gap-1 rounded border border-[#1f2937] bg-[#0b0f17] px-2 py-1 text-[11px] text-slate-300 hover:text-red-400"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>Clear</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {engineState.hasActiveContract && (
-                    <div className="rounded-lg border border-blue-500/40 bg-blue-950/30 px-3 py-2 flex items-center justify-between text-xs">
-                      <span className="flex items-center gap-2 text-blue-200 font-medium">
-                        <span className="wait-design">
-                          <span className="wait-dot" />
-                          <span className="wait-dot" />
-                          <span className="wait-dot" />
-                        </span>
-                        Purchasing / Settling Contract...
-                      </span>
-                      <span className="text-[11px] font-mono text-blue-300">
-                        {engineState.currentSymbol}
-                      </span>
-                    </div>
-                  )}
-
-                  {groupedTransactions.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[#1f2937] py-10 text-center text-xs text-slate-500">
-                      No block trades executed yet. Press Run to start.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {groupedTransactions.map((group) => {
-                        if (group.kind === 'batch') {
-                          const totalProfit = group.items.reduce((acc, it) => acc + it.profit, 0);
-                          const isCollapsed = Boolean(collapsedBatches[group.batchId]);
-                          return (
-                            <div
-                              key={group.batchId}
-                              className="rounded-xl border border-[#1f2937] bg-[#0b0f17] overflow-hidden"
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCollapsedBatches((prev) => ({
-                                    ...prev,
-                                    [group.batchId]: !prev[group.batchId],
-                                  }))
-                                }
-                                className="w-full px-3 py-2 bg-[#161e2e] flex items-center justify-between text-xs"
-                              >
-                                <span className="font-semibold text-amber-300 flex items-center gap-1.5">
-                                  <Zap className="w-3.5 h-3.5" />
-                                  Synced Dual Order ({group.items.length} legs)
-                                </span>
-                                <span
-                                  className={`font-mono font-bold ${
-                                    totalProfit >= 0 ? 'text-emerald-400' : 'text-red-400'
-                                  }`}
-                                >
-                                  {totalProfit >= 0 ? '+' : ''}
-                                  {totalProfit.toFixed(2)} {currency}
-                                </span>
-                              </button>
-                              {!isCollapsed && (
-                                <div className="divide-y divide-[#1f2937]">
-                                  {group.items.map((item) => (
-                                    <TransactionRow key={item.id} item={item} currency={currency} />
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        }
-                        return (
-                          <div
-                            key={group.item.id}
-                            className="rounded-xl border border-[#1f2937] bg-[#0b0f17] overflow-hidden"
-                          >
-                            <TransactionRow item={group.item} currency={currency} />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 3: JOURNAL */}
-              {activeRunTab === 'journal' && (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1">
-                      {(['all', 'info', 'success', 'warn', 'error'] as const).map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => setJournalFilter(lvl)}
-                          className={`rounded px-2 py-1 text-[10px] font-semibold uppercase ${
-                            journalFilter === lvl
-                              ? 'bg-[#1f2937] text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {lvl}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => botEngine.clearStatsOnly()}
-                      className="text-[11px] text-slate-400 hover:text-red-400"
-                    >
-                      Clear
-                    </button>
-                  </div>
-
-                  {filteredJournals.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[#1f2937] py-10 text-center text-xs text-slate-500">
-                      Journal messages and Notify blocks appear here.
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {filteredJournals.map((j) => (
-                        <div
-                          key={j.id}
-                          className="rounded-lg border border-[#1f2937] bg-[#0b0f17] px-2.5 py-2 text-[11px] flex items-start gap-2"
-                        >
-                          <span className="font-mono text-[10px] text-slate-500 shrink-0 mt-0.5">
-                            {j.timestamp}
-                          </span>
-                          <span
-                            className={
-                              j.type === 'success'
-                                ? 'text-emerald-300'
-                                : j.type === 'error'
-                                ? 'text-red-300'
-                                : j.type === 'warn'
-                                ? 'text-amber-300'
-                                : 'text-slate-200'
-                            }
-                          >
-                            {j.message}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 4: LIVE ANALYSIS BRIDGE */}
-              {activeRunTab === 'analysis' && (
-                <div className="space-y-3">
-                  {/* Best Differs & Active Differs */}
-                  <div className="rounded-xl border border-[#1f2937] bg-[#0b0f17] p-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wide text-purple-300 flex items-center gap-1.5">
-                        <BarChart3 className="w-3.5 h-3.5" />
-                        Live Analysis Bridge ({liveSignals.activeSym})
-                      </span>
-                      {liveSignals.bestDiffer && (
-                        <span className="rounded bg-emerald-950/60 border border-emerald-700/40 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                          Best: {liveSignals.bestDiffer.symbol} (D{liveSignals.bestDiffer.prediction})
-                        </span>
+                {/* Auto Reset Quick Switch */}
+                <div className="flex items-center justify-between mb-2 px-2.5 py-1.5 bg-[#151717] rounded border border-[#2d2f2f]">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={cn(
+                        'w-1.5 h-1.5 rounded-full',
+                        isAutoResetEnabled ? 'bg-[#00a79e] animate-pulse' : 'bg-slate-600'
                       )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-lg border border-[#1f2937] bg-[#111827] p-2">
-                        <span className="block text-[10px] text-slate-400">Differs Target</span>
-                        <span className="font-mono text-sm font-bold text-white">
-                          Digit {liveSignals.activeDiffer.prediction}
-                        </span>
-                        <span className="block text-[10px] text-emerald-400">
-                          {liveSignals.activeDiffer.confidence}% conf
-                        </span>
-                      </div>
-                      <div className="rounded-lg border border-[#1f2937] bg-[#111827] p-2">
-                        <span className="block text-[10px] text-slate-400">Match Dominant</span>
-                        <span className="font-mono text-sm font-bold text-white">
-                          Digit {liveSignals.match.prediction}
-                        </span>
-                        <span className="block text-[10px] text-blue-400">
-                          {liveSignals.match.confidence}% conf
-                        </span>
-                      </div>
-                      <div className="rounded-lg border border-[#1f2937] bg-[#111827] p-2">
-                        <span className="block text-[10px] text-slate-400">Over/Under Bias</span>
-                        <span className="font-mono text-sm font-bold text-white">
-                          {liveSignals.overUnder.direction}
-                        </span>
-                        <span className="block text-[10px] text-slate-400">
-                          O {liveSignals.overUnder.overPct}% / U {liveSignals.overUnder.underPct}%
-                        </span>
-                      </div>
-                      <div className="rounded-lg border border-[#1f2937] bg-[#111827] p-2">
-                        <span className="block text-[10px] text-slate-400">ACCU Calm Noise</span>
-                        <span
-                          className={`font-mono text-sm font-bold ${
-                            liveSignals.accuNoise.signal === 'BUY_ACCU'
-                              ? 'text-emerald-400'
-                              : 'text-amber-300'
-                          }`}
-                        >
-                          {liveSignals.accuNoise.signal}
-                        </span>
-                        <span className="block text-[10px] text-slate-400">
-                          Calm {Math.max(0, 100 - liveSignals.accuNoise.metrics.noiseScore)}% • 50/50:{' '}
-                          {liveSignals.accu.isNeutral5050 ? 'YES' : `${liveSignals.accu.upPressure}%`}
-                        </span>
-                      </div>
-                    </div>
+                    />
+                    <span className="text-[10px] font-bold text-[#aaaaaa] uppercase tracking-wider">
+                      Auto Reset on Stop
+                    </span>
                   </div>
-
-                  {/* Digit Frequency Distribution 0-9 */}
-                  <div className="rounded-xl border border-[#1f2937] bg-[#0b0f17] p-3 space-y-2">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-slate-300">Digit Distribution (0–9)</span>
-                      <span className="text-slate-500 font-mono">
-                        Last {Math.min(100, engineState.digits.length)} ticks
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5">
-                      {liveSignals.freqList.map((item) => (
-                        <div
-                          key={item.digit}
-                          className={`rounded-lg border p-1.5 text-center ${
-                            item.isHot
-                              ? 'border-emerald-500/60 bg-emerald-950/30'
-                              : item.isCold
-                              ? 'border-rose-500/60 bg-rose-950/30'
-                              : 'border-[#1f2937] bg-[#111827]'
-                          }`}
-                        >
-                          <div className="font-mono text-xs font-bold text-white">{item.digit}</div>
-                          <div className="text-[10px] font-mono text-slate-400">{item.pct}%</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Bottom Session Metrics & Auto-Reset on Stop */}
-            <div className="shrink-0 border-t border-[#1f2937] bg-[#0b0f17] p-3 space-y-2.5">
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-lg border border-[#1f2937] bg-[#111827] py-1.5 px-2">
-                  <span className="block text-[10px] text-slate-400">Total Stake</span>
-                  <span className="font-mono text-xs font-bold text-white">
-                    {engineState.stats.totalStake.toFixed(2)}
-                  </span>
-                </div>
-                <div className="rounded-lg border border-[#1f2937] bg-[#111827] py-1.5 px-2">
-                  <span className="block text-[10px] text-slate-400">Won / Lost</span>
-                  <span className="font-mono text-xs font-bold text-white">
-                    <span className="text-emerald-400">{engineState.stats.contractsWon}</span> /{' '}
-                    <span className="text-red-400">{engineState.stats.contractsLost}</span>
-                  </span>
-                </div>
-                <div className="rounded-lg border border-[#1f2937] bg-[#111827] py-1.5 px-2">
-                  <span className="block text-[10px] text-slate-400">Total Profit</span>
-                  <span
-                    className={`font-mono text-xs font-bold ${
-                      engineState.stats.totalProfit >= 0 ? 'text-emerald-400' : 'text-red-400'
-                    }`}
-                  >
-                    {engineState.stats.totalProfit >= 0 ? '+' : ''}
-                    {engineState.stats.totalProfit.toFixed(2)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoResetOnStop}
-                    onChange={(e) => setAutoResetOnStop(e.target.checked)}
-                    className="accent-blue-500"
-                  />
-                  <span>Auto reset stats on Stop</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => botEngine.resetStats()}
-                  className="rounded-md border border-[#1f2937] bg-[#111827] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:text-white"
-                >
-                  Reset Stats
-                </button>
-              </div>
-            </div>
-          </aside>
-        )}
-      </div>
-
-      {/* Mobile Bottom Controls Strip */}
-      <div className="lg:hidden shrink-0 border-t border-[#1f2937] bg-[#111827] px-3 py-2 flex items-center justify-between gap-2 z-30">
-        <button
-          type="button"
-          onClick={() => setIsMobileBlocksOpen((v) => !v)}
-          className="flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#0b0f17] px-3 py-1.5 text-xs font-semibold text-white"
-        >
-          <Blocks className="w-3.5 h-3.5 text-blue-400" />
-          <span>Blocks</span>
-        </button>
-
-        <div className="text-center font-mono text-xs">
-          <span className="text-slate-400 mr-1">P/L:</span>
-          <span
-            className={`font-bold ${
-              engineState.stats.totalProfit >= 0 ? 'text-emerald-400' : 'text-red-400'
-            }`}
-          >
-            {engineState.stats.totalProfit >= 0 ? '+' : ''}
-            {engineState.stats.totalProfit.toFixed(2)} {currency}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setIsRunPanelOpen((v) => !v)}
-          className="flex items-center gap-1.5 rounded-lg border border-[#1f2937] bg-[#0b0f17] px-3 py-1.5 text-xs font-semibold text-white"
-        >
-          <Activity className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Panel</span>
-        </button>
-      </div>
-
-      {/* MODAL 1: Load Strategy / XML Import / Quick Templates */}
-      {isImportModalOpen && (
-        <div className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-xl rounded-2xl border border-[#1f2937] bg-[#111827] shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[#1f2937] px-5 py-3.5">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <FolderOpen className="w-4 h-4 text-amber-400" />
-                <span>Load XML Strategy or Quick Template</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsImportModalOpen(false)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto custom-scrollbar">
-              <div>
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                  Built-In Blockly Templates
-                </h4>
-                <div className="grid gap-2">
-                  {QUICK_STRATEGIES.map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => {
-                        setStrategyName(tpl.name);
-                        loadXmlIntoWorkspace(tpl.xml, `Loaded "${tpl.name}" template.`);
-                        setIsImportModalOpen(false);
-                      }}
-                      className="rounded-xl border border-[#1f2937] bg-[#0b0f17] p-3 text-left hover:border-blue-500/60 transition-colors"
-                    >
-                      <div className="text-xs font-bold text-white">{tpl.name}</div>
-                      <p className="text-[11px] text-slate-400 mt-0.5">{tpl.description}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="border-t border-[#1f2937] pt-4 space-y-2.5">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Import Deriv / Blockly XML File
-                </h4>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".xml"
-                  onChange={handleImportFile}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full rounded-xl border-2 border-dashed border-[#374151] bg-[#0b0f17] py-5 flex flex-col items-center gap-1.5 text-xs text-slate-300 hover:border-blue-500/60"
-                >
-                  <FileUp className="w-6 h-6 text-blue-400" />
-                  <span className="font-semibold">Choose a .xml bot file</span>
-                </button>
-              </div>
-
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-slate-400">
-                  Or Paste Blockly XML
-                </label>
-                <textarea
-                  rows={4}
-                  value={xmlPasteText}
-                  onChange={(e) => setXmlPasteText(e.target.value)}
-                  placeholder='<xml xmlns="https://developers.google.com/blockly/xml">...</xml>'
-                  className="w-full rounded-lg border border-[#1f2937] bg-[#0b0f17] p-2.5 font-mono text-[11px] text-slate-200 focus:border-blue-500 focus:outline-none"
-                />
-                <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      if (!xmlPasteText.includes('<block')) {
-                        showToast('error', 'Paste valid Blockly XML first.');
-                        return;
-                      }
-                      loadXmlIntoWorkspace(xmlPasteText, 'Imported pasted XML workspace.');
-                      setXmlPasteText('');
-                      setIsImportModalOpen(false);
+                      const next = !isAutoResetEnabled;
+                      setIsAutoResetEnabled(next);
+                      botEngine.addJournal(
+                        'info',
+                        `Auto Reset on Stop ${next ? 'ACTIVATED' : 'DEACTIVATED'}`
+                      );
                     }}
-                    className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
+                    className={cn(
+                      'relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
+                      isAutoResetEnabled ? 'bg-[#ff444f]' : 'bg-[#2d2f2f]'
+                    )}
+                    title="Automatically trigger Reset & Ok dialog when bot stops"
                   >
-                    <Upload className="w-3.5 h-3.5 inline mr-1" />
-                    Import XML
+                    <span
+                      className={cn(
+                        'pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                        isAutoResetEnabled ? 'translate-x-3' : 'translate-x-0'
+                      )}
+                    />
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => {
+                    clearAutoResetTimers();
+                    setIsAutoConfirmingReset(false);
+                    setIsResetModalOpen(true);
+                  }}
+                  disabled={engineState.isBotRunning}
+                  className={cn(
+                    'w-full border border-[#2d2f2f] text-white font-bold py-2 rounded transition-colors text-sm cursor-pointer',
+                    engineState.isBotRunning ? 'opacity-50 cursor-not-allowed' : 'hover:bg-[#2d2f2f]'
+                  )}
+                >
+                  Reset
+                </button>
+              </div>
+
+              {/* Mobile Run Controls Footer */}
+              {isMobile && (
+                <div className="p-4 bg-[#0e0e0e] border-t border-[#2d2f2f] shrink-0">
+                  <div className="flex gap-2 items-center pr-[68px] md:pr-0">
+                    <button
+                      onClick={handleRunBot}
+                      className={cn(
+                        'flex items-center justify-center h-12 px-8 rounded-lg font-black text-base transition-all cursor-pointer',
+                        engineState.isBotRunning
+                          ? 'bg-[#ff444f] text-white'
+                          : 'bg-[#00a79e] text-white'
+                      )}
+                    >
+                      {engineState.isBotRunning ? (
+                        <Square size={18} fill="currentColor" className="mr-2" />
+                      ) : (
+                        <Play size={18} fill="currentColor" className="mr-2" />
+                      )}
+                      <span>{engineState.isBotRunning ? 'Stop' : 'Run'}</span>
+                    </button>
+                    <div className="flex-1 h-12 border border-[#2d2f2f] rounded-lg bg-[#151717] flex flex-col items-center justify-center relative overflow-hidden">
+                      <span className="text-[11px] text-white font-black z-10 uppercase tracking-widest px-2 text-center truncate">
+                        {engineState.botStatus}
+                      </span>
+                      <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/40">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${engineState.progress}%` }}
+                          className="h-full bg-[#00a79e]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </motion.aside>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Save Strategy Modal */}
+      <AnimatePresence>
+        {isSaveModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-[#151717] w-full max-w-md rounded-lg overflow-hidden border border-[#2d2f2f] shadow-2xl"
+            >
+              <div className="flex items-center justify-between p-4 border-b border-[#2d2f2f]">
+                <h2 className="text-white font-bold text-lg">Save strategy</h2>
+                <button
+                  onClick={() => setIsSaveModalOpen(false)}
+                  className="text-[#aaaaaa] hover:text-white transition-colors"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="p-6 space-y-6">
+                <p className="text-[#aaaaaa] text-sm leading-relaxed">
+                  Enter your bot name, choose to save locally as XML or to Ready Bots, and hit{' '}
+                  <span className="font-bold text-white">Save</span>.
+                </p>
+                <div className="space-y-2">
+                  <div
+                    className={cn(
+                      'relative rounded border transition-all duration-200',
+                      showNameError
+                        ? 'border-[#ff444f]'
+                        : 'border-[#2d2f2f] focus-within:border-[#00a79e]'
+                    )}
+                  >
+                    <input
+                      type="text"
+                      value={botName}
+                      onChange={(e) => {
+                        setBotName(e.target.value);
+                        if (e.target.value.trim()) setShowNameError(false);
+                      }}
+                      placeholder="Bot name"
+                      className="w-full bg-transparent p-3 text-white outline-none placeholder:text-[#555555]"
+                      autoFocus
+                    />
+                  </div>
+                  {showNameError && (
+                    <p className="text-[#ff444f] text-xs">Strategy name cannot be empty</p>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <button
+                    onClick={() => setSaveLocation('local')}
+                    className={cn(
+                      'flex flex-col items-center justify-center p-6 rounded-lg border-2 transition-all duration-200 space-y-3 cursor-pointer',
+                      saveLocation === 'local'
+                        ? 'border-[#00a79e] bg-[#00a79e]/5'
+                        : 'border-[#2d2f2f] hover:border-[#3d3f3f] text-[#555555]'
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        'w-16 h-12 flex items-center justify-center rounded bg-[#0e1117]',
+                        saveLocation === 'local' ? 'text-[#00a79e]' : 'text-[#555555]'
+                      )}
+                    >
+                      <Monitor size={32} />
+                    </div>
+                    <span
+                      className={cn(
+                        'font-bold text-sm',
+                        saveLocation === 'local' ? 'text-white' : 'text-[#555555]'
+                      )}
+                    >
+                      Local XML
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => setSaveLocation('ready_bots')}
+                    className={cn(
+                      'flex flex-col items-center justify-center p-6 rounded-lg border-2 transition-all duration-200 space-y-3 cursor-pointer',
+                      saveLocation === 'ready_bots'
+                        ? 'border-[#00a79e] bg-[#00a79e]/5'
+                        : 'border-[#2d2f2f] hover:border-[#3d3f3f] text-[#555555]'
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        'w-16 h-12 flex items-center justify-center rounded bg-[#0e1117]',
+                        saveLocation === 'ready_bots' ? 'text-[#00a79e]' : 'text-[#555555]'
+                      )}
+                    >
+                      <Zap size={32} />
+                    </div>
+                    <span
+                      className={cn(
+                        'font-bold text-sm',
+                        saveLocation === 'ready_bots' ? 'text-white' : 'text-[#555555]'
+                      )}
+                    >
+                      Ready Bots
+                    </span>
                   </button>
                 </div>
               </div>
-            </div>
+              <div className="p-4 bg-[#0e1117] flex justify-end space-x-3">
+                <button
+                  onClick={() => setIsSaveModalOpen(false)}
+                  className="px-6 py-2 rounded border border-[#2d2f2f] text-white font-bold hover:bg-[#2d2f2f] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmSave}
+                  className="px-8 py-2 rounded bg-[#ff444f] text-white font-bold hover:bg-[#ff444f]/90 transition-colors cursor-pointer"
+                >
+                  Save
+                </button>
+              </div>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
 
-      {/* MODAL 2: Create Variable */}
-      {isVariableModalOpen && (
-        <div className="fixed inset-0 z-[110] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateVariableSubmit}
-            className="w-full max-w-sm rounded-2xl border border-[#1f2937] bg-[#111827] p-5 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">Create Variable</h3>
-              <button
-                type="button"
-                onClick={() => setIsVariableModalOpen(false)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1.5">Variable Name</label>
-              <input
-                type="text"
-                autoFocus
-                value={newVariableName}
-                onChange={(e) => setNewVariableName(e.target.value)}
-                placeholder="e.g. InitialStake"
-                className="w-full rounded-lg border border-[#1f2937] bg-[#0b0f17] px-3 py-2 text-xs text-white focus:border-blue-500 focus:outline-none"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsVariableModalOpen(false)}
-                className="rounded-lg border border-[#1f2937] px-3 py-1.5 text-xs text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
-              >
-                Create
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {/* Quick Strategy Modal */}
+      <AnimatePresence>
+        {isQuickStrategyModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-[#151717] w-full max-w-lg rounded-xl overflow-hidden border border-[#2d2f2f] shadow-2xl"
+            >
+              <div className="flex items-center justify-between p-4 border-b border-[#2d2f2f] bg-[#121414]">
+                <div className="flex items-center space-x-2">
+                  <Zap className="text-[#ff444f]" size={20} />
+                  <h2 className="text-white font-bold text-lg">Quick Strategy Templates</h2>
+                </div>
+                <button
+                  onClick={() => setIsQuickStrategyModalOpen(false)}
+                  className="text-[#aaaaaa] hover:text-white transition-colors"
+                >
+                  <X size={20} />
+                </button>
+              </div>
 
-      {/* MODAL 3: Bot Prompt Input Modal (replaces native window.prompt) */}
-      {promptModal.open && (
-        <div className="fixed inset-0 z-[115] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              promptResolverRef.current?.(promptModal.value);
-              promptResolverRef.current = null;
-              setPromptModal({ open: false, title: 'Bot Input', message: '', value: '' });
-            }}
-            className="w-full max-w-sm rounded-2xl border border-[#1f2937] bg-[#111827] p-5 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Bell className="w-4 h-4 text-blue-400" />
-                <span>{promptModal.title}</span>
-              </h3>
-            </div>
-            <p className="text-xs text-slate-300">{promptModal.message}</p>
-            <input
-              type="text"
-              autoFocus
-              value={promptModal.value}
-              onChange={(e) => setPromptModal((prev) => ({ ...prev, value: e.target.value }))}
-              className="w-full rounded-lg border border-[#1f2937] bg-[#0b0f17] px-3 py-2 text-xs text-white focus:border-blue-500 focus:outline-none"
+              <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
+                <p className="text-[#aaaaaa] text-xs leading-relaxed">
+                  Select a ready-to-run strategy to instantly load onto your workspace.
+                </p>
+
+                <div className="p-4 rounded-xl border border-purple-500/30 bg-purple-950/20 hover:border-purple-500/60 transition-all space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-white">
+                      Volatility 10 (1s) to 100 Multi-Market Scanner
+                    </span>
+                    <span className="text-[10px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30 px-1.5 py-0.5 rounded font-bold">
+                      NEW
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    Scans synthetic indices for statistical digit patterns (Differs 9 → Under 9 → Under 8) with market rotation after win.
+                  </p>
+                  <button
+                    onClick={() => loadStrategyTemplate('pattern_scanning')}
+                    className="w-full py-2.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Zap size={15} />
+                    <span>Load Volatility Scanner & Digit Pattern Strategy</span>
+                  </button>
+                </div>
+
+                <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-950/20 hover:border-amber-500/60 transition-all space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-white">
+                      Higher / Lower (Barrier Offset) Strategy
+                    </span>
+                    <span className="text-[10px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded font-bold">
+                      5 TICKS
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300">
+                    Offset +0.37 target barrier contract with conditional win/loss journal updates and TP/SL controls.
+                  </p>
+                  <button
+                    onClick={() => loadStrategyTemplate('higher_lower')}
+                    className="w-full py-2.5 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Zap size={15} />
+                    <span>Load Higher / Lower Strategy</span>
+                  </button>
+                </div>
+
+                <div className="p-4 rounded-xl border border-[#2d2f2f] bg-[#121414] hover:border-[#3d3f3f] transition-all space-y-3">
+                  <div>
+                    <span className="text-sm font-bold text-white">
+                      Standard Default Rise / Fall Strategy
+                    </span>
+                    <p className="text-xs text-[#888888] mt-1">
+                      Baseline Rise/Fall block setup on Volatility 10 (1s) with sell and trade-again loops.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => loadStrategyTemplate('default')}
+                    className="w-full py-2.5 rounded-lg bg-[#2d2f2f] hover:bg-[#3d3f3f] text-slate-200 font-bold text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    Load Standard Default Strategy
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 bg-[#0e1117] flex justify-end">
+                <button
+                  onClick={() => setIsQuickStrategyModalOpen(false)}
+                  className="px-6 py-2 rounded border border-[#2d2f2f] text-white font-bold hover:bg-[#2d2f2f] transition-colors text-xs cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* New Variable Modal */}
+      <AnimatePresence>
+        {isVariableModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-[#151717] w-full max-w-md rounded-lg overflow-hidden border border-[#2d2f2f] shadow-2xl"
+            >
+              <div className="flex items-center justify-between p-4 border-b border-[#2d2f2f]">
+                <h2 className="text-white font-bold text-lg">New variable</h2>
+                <button
+                  onClick={cancelVariableCreation}
+                  className="text-[#aaaaaa] hover:text-white transition-colors"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="p-6 space-y-4">
+                <p className="text-[#aaaaaa] text-sm">Enter the name for your new variable.</p>
+                <input
+                  type="text"
+                  value={newVariableName}
+                  onChange={(e) => setNewVariableName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') confirmVariableCreation();
+                    if (e.key === 'Escape') cancelVariableCreation();
+                  }}
+                  placeholder="Variable name"
+                  className="w-full bg-transparent border border-[#2d2f2f] focus:border-[#00a79e] rounded p-3 text-white outline-none placeholder:text-[#555555]"
+                  autoFocus
+                />
+              </div>
+              <div className="p-4 bg-[#0e1117] flex justify-end space-x-3">
+                <button
+                  onClick={cancelVariableCreation}
+                  className="px-6 py-2 rounded border border-[#2d2f2f] text-white font-bold hover:bg-[#2d2f2f] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmVariableCreation}
+                  className="px-8 py-2 rounded bg-[#ff444f] text-white font-bold hover:bg-[#ff444f]/90 transition-colors cursor-pointer"
+                >
+                  Create
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Bot Input Prompt Modal */}
+      <AnimatePresence>
+        {promptModal.open && (
+          <div className="fixed inset-0 z-[105] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-[#151717] w-full max-w-md rounded-lg border border-[#2d2f2f] shadow-2xl overflow-hidden"
+            >
+              <div className="p-4 border-b border-[#2d2f2f] flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">{promptModal.title}</h3>
+              </div>
+              <div className="p-5 space-y-4">
+                <p className="text-xs text-[#aaaaaa]">{promptModal.message}</p>
+                <input
+                  type="text"
+                  value={promptModal.value}
+                  onChange={(e) =>
+                    setPromptModal((prev) => ({ ...prev, value: e.target.value }))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      promptResolverRef.current?.(promptModal.value);
+                      promptResolverRef.current = null;
+                      setPromptModal((prev) => ({ ...prev, open: false }));
+                    }
+                  }}
+                  className="w-full bg-[#0e0e0e] border border-[#2d2f2f] focus:border-[#00a79e] rounded p-3 text-sm text-white outline-none"
+                  autoFocus
+                />
+              </div>
+              <div className="p-4 bg-[#0e1117] flex justify-end gap-2">
+                <button
+                  onClick={() => {
+                    promptResolverRef.current?.('');
+                    promptResolverRef.current = null;
+                    setPromptModal((prev) => ({ ...prev, open: false }));
+                  }}
+                  className="px-4 py-2 rounded border border-[#2d2f2f] text-xs font-bold text-white hover:bg-[#2d2f2f]"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    promptResolverRef.current?.(promptModal.value);
+                    promptResolverRef.current = null;
+                    setPromptModal((prev) => ({ ...prev, open: false }));
+                  }}
+                  className="px-6 py-2 rounded bg-[#00a79e] text-xs font-bold text-white hover:bg-[#00a79e]/90"
+                >
+                  Submit
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Reset Stats Confirmation Modal */}
+      <AnimatePresence>
+        {isResetModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+              onClick={() => {
+                clearAutoResetTimers();
+                setIsResetModalOpen(false);
+              }}
             />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  promptResolverRef.current?.('');
-                  promptResolverRef.current = null;
-                  setPromptModal({ open: false, title: 'Bot Input', message: '', value: '' });
-                }}
-                className="rounded-lg border border-[#1f2937] px-3 py-1.5 text-xs text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-[#00a79e] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#00948c]"
-              >
-                Submit
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL 4: Generated JS Code Inspector */}
-      {isCodeModalOpen && (
-        <div className="fixed inset-0 z-[105] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl rounded-2xl border border-[#1f2937] bg-[#111827] overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1f2937] px-5 py-3.5">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Code2 className="w-4 h-4 text-cyan-400" />
-                <span>Compiled Strategy Async JavaScript</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsCodeModalOpen(false)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <pre className="p-4 bg-[#0b0f17] text-[11px] font-mono text-cyan-200 max-h-[65vh] overflow-auto custom-scrollbar whitespace-pre-wrap">
-              {generatedCodePreview || '// Empty workspace'}
-            </pre>
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              className="relative w-full max-w-md bg-[#151717] border border-[#2d2f2f] rounded-lg shadow-2xl overflow-hidden"
+            >
+              <div className="p-6">
+                <div className="flex justify-between items-start mb-4">
+                  <h3 className="text-lg font-bold text-white">Are you sure?</h3>
+                  <button
+                    onClick={() => {
+                      clearAutoResetTimers();
+                      setIsResetModalOpen(false);
+                    }}
+                    className="text-[#aaaaaa] hover:text-white transition-colors"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+                <p className="text-sm text-[#aaaaaa] leading-relaxed mb-6">
+                  This will clear all data in the summary, transactions, and journal panels. All counters will be reset to zero.
+                </p>
+                {isAutoConfirmingReset && (
+                  <div className="flex items-center gap-2 text-xs text-[#ff444f] font-bold mb-6 bg-[#ff444f]/10 border border-[#ff444f]/30 px-3 py-2 rounded-md animate-pulse">
+                    <RefreshCw size={13} className="animate-spin" />
+                    <span>Auto Reset: Pressing Ok automatically...</span>
+                  </div>
+                )}
+                <div className="flex justify-end space-x-3">
+                  <button
+                    onClick={() => {
+                      clearAutoResetTimers();
+                      setIsResetModalOpen(false);
+                    }}
+                    className="px-6 py-2 rounded border border-[#2d2f2f] text-white font-bold text-sm hover:bg-[#2d2f2f] transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      clearAutoResetTimers();
+                      botEngine.resetStats();
+                      setPrintMessage(null);
+                      setIsResetModalOpen(false);
+                    }}
+                    className={cn(
+                      'px-8 py-2 rounded bg-[#ff444f] text-white font-bold text-sm hover:bg-[#ff444f]/90 transition-all flex items-center gap-2 cursor-pointer',
+                      isAutoConfirmingReset &&
+                        'ring-2 ring-white ring-offset-2 ring-offset-[#151717] scale-105'
+                    )}
+                  >
+                    {isAutoConfirmingReset && <RefreshCw size={14} className="animate-spin" />}
+                    <span>Ok</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
 
-      {/* MODAL 5: Block Builder Quick Guide / Tutorial */}
-      {isTutorialOpen && (
-        <div className="fixed inset-0 z-[105] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-[#1f2937] bg-[#111827] overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1f2937] px-5 py-3.5">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-blue-400" />
-                <span>OTIVO Block Builder Guide</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsTutorialOpen(false)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3 text-xs text-slate-300 leading-relaxed max-h-[75vh] overflow-y-auto custom-scrollbar">
-              <p>
-                <strong className="text-white">1. Trade parameters:</strong> Configure your market
-                (Derived synthetic indices), contract type, tick duration, stake, Take Profit, Stop Loss,{' '}
-                <span className="text-blue-300">Virtual Trade Manager</span>, and{' '}
-                <span className="text-blue-300">Auto Stake</span> Martingale rules.
-              </p>
-              <p>
-                <strong className="text-white">2. Purchase conditions:</strong> Attach logic,
-                digit pattern checks, volatility scanner, single purchases, or{' '}
-                <span className="text-amber-300">Synced Dual Orders</span> inside block #2.
-              </p>
-              <p>
-                <strong className="text-white">3. Sell conditions (optional):</strong> Monitor open
-                contracts live using <code className="text-cyan-300">Sell is available</code> and{' '}
-                <code className="text-cyan-300">Sell at Market</code>.
-              </p>
-              <p>
-                <strong className="text-white">4. Restart trading conditions:</strong> Check{' '}
-                <code className="text-cyan-300">Win / Loss</code> results, rotate volatility markets,
-                and place <code className="text-cyan-300">Trade again</code> to keep cycling until TP/SL.
-              </p>
-              <p>
-                <strong className="text-white">Cloud &amp; Automation Tools:</strong> Use{' '}
-                <span className="text-emerald-300">Auto Reset &amp; Start After TP</span> and{' '}
-                <span className="text-[#ff444f]">Scheduled Auto-Start</span> inside the Summary tab
-                for hands-free sessions.
-              </p>
-            </div>
+      {/* Reset Demo Balance Modal */}
+      <AnimatePresence>
+        {isDemoResetModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+              onClick={() => setIsDemoResetModalOpen(false)}
+            />
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              className="relative w-full max-w-md bg-[#151717] border border-[#2d2f2f] rounded-lg shadow-2xl overflow-hidden"
+            >
+              <div className="p-6">
+                <div className="flex justify-between items-start mb-4">
+                  <h3 className="text-lg font-bold text-white">Reset Demo Balance?</h3>
+                  <button
+                    onClick={() => setIsDemoResetModalOpen(false)}
+                    className="text-[#aaaaaa] hover:text-white transition-colors"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+                <p className="text-sm text-[#aaaaaa] leading-relaxed mb-8">
+                  This will reset your demo account balance to $10,000 USD. Are you sure you want to proceed?
+                </p>
+                <div className="flex justify-end space-x-3">
+                  <button
+                    onClick={() => setIsDemoResetModalOpen(false)}
+                    className="px-6 py-2 rounded border border-[#2d2f2f] text-white font-bold text-sm hover:bg-[#2d2f2f] transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={async () => {
+                      const ok = await botEngine.resetDemoBalance();
+                      if (ok) showToast('success', 'Demo balance topped up to $10,000 USD.');
+                      setIsDemoResetModalOpen(false);
+                    }}
+                    className="px-8 py-2 rounded bg-[#ff444f] text-white font-bold text-sm hover:bg-[#ff444f]/90 transition-colors cursor-pointer"
+                  >
+                    Reset Balance
+                  </button>
+                </div>
+              </div>
+            </motion.div>
           </div>
-        </div>
-      )}
-    </div>
-  );
-};
+        )}
+      </AnimatePresence>
 
-const TransactionRow: React.FC<{ item: BuilderTradeRecord; currency: string }> = ({
-  item,
-  currency,
-}) => {
-  const uiType = mapContractToUiType(item.contractType);
-  return (
-    <div className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
-      <div className="flex items-center gap-2 min-w-0">
-        <ContractIcon type={uiType} className="w-5 h-5 shrink-0" />
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-white truncate">{item.contractType}</span>
-            {item.isVirtual && (
-              <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-bold text-amber-300">
-                VIRTUAL
-              </span>
-            )}
+      {/* Workspace Reset Confirmation Modal */}
+      <AnimatePresence>
+        {isWorkspaceResetModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+              onClick={() => setIsWorkspaceResetModalOpen(false)}
+            />
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              className="relative w-full max-w-[400px] bg-[#151717] border border-[#2d2f2f] rounded-lg shadow-2xl overflow-hidden"
+            >
+              <div className="p-6">
+                <div className="flex justify-between items-start mb-2">
+                  <h3 className="text-xl font-bold text-white">Are you sure?</h3>
+                  <button
+                    onClick={() => setIsWorkspaceResetModalOpen(false)}
+                    className="p-1 text-[#aaaaaa] hover:text-white transition-colors"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+                <p className="text-[#999999] text-base mb-8">Any unsaved changes will be lost.</p>
+                <div className="flex justify-end gap-3">
+                  <button
+                    onClick={() => setIsWorkspaceResetModalOpen(false)}
+                    className="flex-1 sm:flex-none px-6 py-2.5 rounded-lg border border-[#3e3e3e] text-white font-bold text-sm hover:bg-[#2d2f2f] transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={confirmResetWorkspace}
+                    className="flex-1 sm:flex-none px-8 py-2.5 rounded-lg bg-[#ff444f] text-white font-bold text-sm hover:bg-[#ff444f]/90 transition-colors cursor-pointer"
+                  >
+                    OK
+                  </button>
+                </div>
+              </div>
+            </motion.div>
           </div>
-          <div className="text-[10px] text-slate-400 font-mono truncate">
-            {item.symbol} • {item.timestamp} • Stake {item.buyPrice.toFixed(2)}
-            {item.barrier !== undefined && item.barrier !== '' ? ` • Barrier ${item.barrier}` : ''}
-          </div>
-          {(item.entrySpot !== undefined || item.exitSpot !== undefined) && (
-            <div className="text-[10px] text-slate-500 font-mono">
-              Spot: {item.entrySpot ?? '—'} → {item.exitSpot ?? '—'}
-            </div>
-          )}
-        </div>
-      </div>
+        )}
+      </AnimatePresence>
 
-      <div className="text-right shrink-0">
-        <div
-          className={`font-mono font-bold ${
-            item.status === 'won' ? 'text-emerald-400' : 'text-red-400'
-          }`}
-        >
-          {item.profit >= 0 ? '+' : ''}
-          {item.profit.toFixed(2)} {currency}
-        </div>
-        <div className="text-[10px] text-slate-500 font-mono">
-          {item.status === 'won' ? `Payout ${item.sellPrice.toFixed(2)}` : 'Lost'}
-        </div>
-      </div>
+      {/* Tutorial Modal (in-app guide instead of window.open) */}
+      <AnimatePresence>
+        {isTutorialModalOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-[#151717] border border-[#2d2f2f] rounded-xl max-w-lg w-full overflow-hidden shadow-2xl"
+            >
+              <div className="p-4 border-b border-[#2d2f2f] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <HelpCircle className="text-[#00a79e]" size={20} />
+                  <h3 className="text-white font-bold text-base">Bot Builder Quick Guide</h3>
+                </div>
+                <button
+                  onClick={() => setIsTutorialModalOpen(false)}
+                  className="text-[#aaaaaa] hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="p-5 space-y-3 text-xs text-[#aaaaaa] leading-relaxed">
+                <p>
+                  <strong className="text-white">1. Trade parameters:</strong> Configure market, trade type, contract duration, stake, and optional TP/SL inside block #1.
+                </p>
+                <p>
+                  <strong className="text-white">2. Purchase conditions:</strong> Place conditions and a <span className="text-white font-semibold">Purchase</span> block inside block #2 to trigger trades.
+                </p>
+                <p>
+                  <strong className="text-white">3. Sell & Restart conditions:</strong> Use block #3 to sell open contracts early when available, and block #4 with <span className="text-white font-semibold">Trade again</span> to loop continuously.
+                </p>
+                <p>
+                  <strong className="text-white">4. OTIVO AI Architect:</strong> Click the floating hexagonal logo at the bottom-right corner to describe any bot in plain text and generate blocks directly onto the canvas.
+                </p>
+              </div>
+              <div className="p-4 bg-[#0e1117] flex justify-end">
+                <button
+                  onClick={() => setIsTutorialModalOpen(false)}
+                  className="px-6 py-2 rounded bg-[#00a79e] text-white font-bold text-xs cursor-pointer"
+                >
+                  Got it
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Mobile Run Panel Overlay */}
+      <AnimatePresence>
+        {isRunPanelOpen && isMobile && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed top-16 bottom-[58px] md:bottom-0 inset-x-0 bg-black/60 backdrop-blur-sm z-[28]"
+            onClick={() => setIsRunPanelOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Floating Bottom-Right OTIVO AI Assistant */}
+      <AIAssistant
+        workspace={workspaceInstance}
+        isOpen={isAIAssistantOpen}
+        setIsOpen={setIsAIAssistantOpen}
+      />
+
+      {/* Bot Notification Modal */}
+      <AnimatePresence>
+        {printMessage && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="bg-[#151717] border border-[#2d2f2f] rounded-xl p-8 max-w-md w-full shadow-2xl"
+            >
+              <div className="flex flex-col items-center text-center">
+                <div className="w-16 h-16 bg-[#ff444f]/10 rounded-full flex items-center justify-center mb-6">
+                  <Bell className="text-[#ff444f]" size={32} />
+                </div>
+                <h3 className="text-2xl font-bold mb-4 text-white">Bot Notification</h3>
+                <p className="text-[#aaaaaa] mb-8 text-base leading-relaxed">{printMessage}</p>
+                <button
+                  onClick={() => setPrintMessage(null)}
+                  className="w-full py-3 bg-[#4682b4] text-white font-bold rounded-lg hover:bg-[#4682b4]/90 transition-all text-base cursor-pointer"
+                >
+                  OK
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

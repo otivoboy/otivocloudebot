@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import dotenv from 'dotenv';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { DerivBotEngine } from './server/derivEngine.ts';
 import type { BotSettings } from './src/types.ts';
 
@@ -9,7 +10,7 @@ dotenv.config();
 
 const PORT = Number(process.env.PORT) || 3000;
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '25mb' }));
 
 const engine = new DerivBotEngine();
 
@@ -219,6 +220,8 @@ app.post('/api/bot-builder/trade', async (req, res) => {
       symbol: String(body.symbol || 'R_100'),
       contractType: String(body.contractType || 'CALL'),
       contractType2: body.contractType2 ? String(body.contractType2) : undefined,
+      tradeType: body.tradeType ? String(body.tradeType) : undefined,
+      tradeTypeCat: body.tradeTypeCat ? String(body.tradeTypeCat) : undefined,
       stake: Number(body.stake ?? 1),
       duration: body.duration !== undefined ? Number(body.duration) : undefined,
       durationUnit: body.durationUnit ? String(body.durationUnit) : undefined,
@@ -246,6 +249,8 @@ app.post('/api/bot-builder/buy', async (req, res) => {
     const result = await engine.buyBotBuilderContract({
       symbol: String(body.symbol || 'R_100'),
       contractType: String(body.contractType || 'CALL'),
+      tradeType: body.tradeType ? String(body.tradeType) : undefined,
+      tradeTypeCat: body.tradeTypeCat ? String(body.tradeTypeCat) : undefined,
       stake: Number(body.stake ?? 1),
       duration: body.duration !== undefined ? Number(body.duration) : undefined,
       durationUnit: body.durationUnit ? String(body.durationUnit) : undefined,
@@ -265,8 +270,8 @@ app.post('/api/bot-builder/buy', async (req, res) => {
   }
 });
 
-app.get('/api/bot-builder/contract/:id', (req, res) => {
-  const status = engine.getBotBuilderContractStatus(req.params.id);
+app.get('/api/bot-builder/contract/:id', async (req, res) => {
+  const status = await engine.getBotBuilderContractStatus(req.params.id);
   if (!status) {
     res.status(404).json({ error: 'Contract not found.' });
     return;
@@ -290,6 +295,8 @@ app.post('/api/bot-builder/proposal', async (req, res) => {
     const quote = await engine.getBotBuilderProposalQuote({
       symbol: String(body.symbol || 'R_100'),
       contractType: String(body.contractType || 'CALL'),
+      tradeType: body.tradeType ? String(body.tradeType) : undefined,
+      tradeTypeCat: body.tradeTypeCat ? String(body.tradeTypeCat) : undefined,
       stake: Number(body.stake ?? 1),
       duration: body.duration !== undefined ? Number(body.duration) : undefined,
       durationUnit: body.durationUnit ? String(body.durationUnit) : undefined,
@@ -301,6 +308,137 @@ app.post('/api/bot-builder/proposal', async (req, res) => {
     res.json(quote);
   } catch (err: any) {
     res.status(400).json({ error: err?.message || 'Proposal query failed.' });
+  }
+});
+
+app.post('/api/ai/bot-architect', async (req, res) => {
+  const apiKeys = Array.from(
+    new Set(
+      [
+        process.env.GEMINI_API_KEY,
+        process.env.GEMINI_API_KEY_2,
+        process.env.GEMINI_API_KEY_3,
+        process.env.VITE_GEMINI_API_KEY,
+        process.env.VITE_GEMINI_API_KEY_2,
+        process.env.VITE_GEMINI_API_KEY_3,
+      ].filter((k): k is string => Boolean(k && k !== 'undefined' && k.trim() !== ''))
+    )
+  );
+
+  if (apiKeys.length === 0) {
+    res.status(503).json({
+      error: 'GEMINI_API_KEY is not configured on the server.',
+      missingKey: true,
+    });
+    return;
+  }
+
+  const { systemInstruction, contents } = req.body ?? {};
+  if (!Array.isArray(contents) || contents.length === 0) {
+    res.status(400).json({ error: 'contents array is required.' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  let aborted = false;
+  req.on('close', () => {
+    aborted = true;
+  });
+
+  const sendSse = (event: string, data: unknown) => {
+    if (aborted || res.writableEnded) return;
+    res.write(`event: ${event}\n`);
+    res.write(`data: ${JSON.stringify(data)}\n\n`);
+  };
+
+  const modelsToTry = ['gemini-3.1-pro-preview', 'gemini-3-flash-preview'];
+  let fullText = '';
+  let lastError: any = null;
+
+  for (const modelName of modelsToTry) {
+    if (aborted) break;
+    for (const apiKey of apiKeys) {
+      if (aborted) break;
+      try {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            },
+          },
+        });
+
+        const stream = await ai.models.generateContentStream({
+          model: modelName,
+          contents,
+          config: {
+            systemInstruction: typeof systemInstruction === 'string' ? systemInstruction : undefined,
+            thinkingConfig: {
+              thinkingLevel: ThinkingLevel.HIGH,
+            },
+          },
+        });
+
+        let hasStartedThinking = false;
+        let hasStartedAnswering = false;
+
+        for await (const chunk of stream) {
+          if (aborted) break;
+          const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+          if (!hasStartedThinking && parts.some((p: any) => p.thought)) {
+            hasStartedThinking = true;
+            sendSse('thought', { active: true });
+          }
+          if (!hasStartedAnswering && parts.some((p: any) => typeof p.text === 'string' && !p.thought)) {
+            hasStartedAnswering = true;
+            sendSse('text', { started: true });
+          }
+          if (chunk.text) {
+            fullText += chunk.text;
+          }
+        }
+
+        if (fullText) {
+          break;
+        }
+      } catch (err: any) {
+        lastError = err;
+        const msg = String(err?.message || '');
+        if (msg.includes('404') || msg.includes('not found')) {
+          break;
+        }
+      }
+    }
+    if (fullText) break;
+  }
+
+  if (!aborted) {
+    if (fullText) {
+      sendSse('done', { text: fullText });
+    } else {
+      let errorMessage = 'All API keys and models failed.';
+      if (lastError) {
+        try {
+          const msgStr = typeof lastError.message === 'string' ? lastError.message : '';
+          const idx = msgStr.indexOf('{');
+          if (idx >= 0) {
+            const parsed = JSON.parse(msgStr.slice(idx));
+            errorMessage = parsed.error?.message || msgStr;
+          } else {
+            errorMessage = msgStr || errorMessage;
+          }
+        } catch {
+          errorMessage = lastError.message || errorMessage;
+        }
+      }
+      sendSse('error', { error: errorMessage });
+    }
+    res.end();
   }
 });
 

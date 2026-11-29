@@ -20,6 +20,9 @@ const AnalysisPage = lazy(() =>
 const BotBuilderPage = lazy(() =>
   import('./pages/BotBuilderPage').then((m) => ({ default: m.BotBuilderPage }))
 );
+const ReadyBotsPage = lazy(() =>
+  import('./pages/ReadyBotsPage').then((m) => ({ default: m.ReadyBotsPage }))
+);
 const MetaTraderPage = lazy(() =>
   import('./pages/MetaTraderPage').then((m) => ({ default: m.MetaTraderPage }))
 );
@@ -65,7 +68,14 @@ const INITIAL_SESSION: SessionStats = {
   activeMarket: null,
 };
 
-const VALID_TABS: NavTab[] = ['terminal', 'autobot', 'analysis', 'builder', 'metatrader'];
+const VALID_TABS: NavTab[] = [
+  'terminal',
+  'autobot',
+  'analysis',
+  'builder',
+  'readybots',
+  'metatrader',
+];
 const VALID_SUBTABS: TerminalSubTab[] = ['terminal', 'strategies', 'ledger'];
 
 function readInitialTab(): NavTab {
@@ -827,95 +837,92 @@ export default function App() {
                 )}
 
                 {/* Main 3-Pane Trading Terminal: Strategy Config | Live Market + Metrics | Run Panel */}
-                <div className="flex flex-col lg:flex-row items-start gap-5">
-                  <div className="w-full lg:w-[340px] xl:w-[360px] shrink-0">
-                    <StrategyConfigPanel
-                      settings={settings}
-                      onChange={handleSettingsChange}
-                      onMarketPreviewChange={handleMarketPreviewChange}
-                      session={session}
-                      onSaveStrategy={(name) => handleSaveStrategy(name)}
-                      actionError={actionError}
-                      hasVirtualToken={hasVirtualToken}
-                      ticks={(() => {
-                        const targetMkt =
-                          session.status === 'running' && session.activeMarket
-                            ? session.activeMarket
-                            : settings.market;
-                        return tickMarket === targetMkt
-                          ? ticks
-                          : (mergedMultiTicks[targetMkt] ?? ticks);
-                      })()}
-                    />
-                  </div>
-
-                  <div className="flex-1 min-w-0 w-full space-y-5">
-                    <section className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#1F2937] rounded-xl border border-[#1F2937] bg-[#111827]">
-                      <div className="p-3.5 sm:p-4">
-                        <span className="block text-xs text-slate-400">Session P/L</span>
-                        <span
-                          className={`mt-1 block font-mono text-lg sm:text-xl font-semibold tabular-nums ${
-                            session.totalProfit > 0
-                              ? 'text-[#00a79e]'
-                              : session.totalProfit < 0
-                              ? 'text-[#ff444f]'
-                              : 'text-white'
-                          }`}
-                        >
-                          {session.totalProfit >= 0 ? '+' : ''}
-                          {session.totalProfit.toFixed(2)}{' '}
-                          <span className="text-xs font-normal text-slate-400">{currency}</span>
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 sm:p-4">
-                        <span className="block text-xs text-slate-400">Real Win / Loss</span>
-                        <span className="mt-1 block font-mono text-lg sm:text-xl font-semibold text-white tabular-nums">
-                          {session.realWins}W · {session.realLosses}L{' '}
-                          <span className="text-xs font-normal text-slate-400">
-                            ({winRate}%)
-                          </span>
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 sm:p-4">
-                        <span className="block text-xs text-slate-400">Active Stake</span>
-                        <span className="mt-1 block font-mono text-lg sm:text-xl font-semibold text-white tabular-nums">
-                          {(session.status === 'idle'
-                            ? getInitialStakeForSettings(settings)
-                            : session.currentStake
-                          ).toFixed(2)}{' '}
-                          <span className="text-xs font-normal text-slate-400">
-                            {session.martingaleStep > 0
-                              ? `${currency} · Step ${session.martingaleStep}`
-                              : settings.fixedMart
-                              ? `${currency} · Fixed`
-                              : currency}
-                          </span>
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 sm:p-4">
-                        <span className="block text-xs text-slate-400">Bot Status</span>
-                        <span
-                          className={`mt-1 block text-sm sm:text-base font-semibold truncate ${
-                            session.status === 'running'
-                              ? session.inRealPhase
+                <StrategyConfigPanel
+                  settings={settings}
+                  onChange={handleSettingsChange}
+                  onMarketPreviewChange={handleMarketPreviewChange}
+                  session={session}
+                  onSaveStrategy={(name) => handleSaveStrategy(name)}
+                  actionError={actionError}
+                  hasVirtualToken={hasVirtualToken}
+                  ticks={(() => {
+                    const targetMkt =
+                      session.status === 'running' && session.activeMarket
+                        ? session.activeMarket
+                        : settings.market;
+                    return tickMarket === targetMkt
+                      ? ticks
+                      : (mergedMultiTicks[targetMkt] ?? ticks);
+                  })()}
+                  middleTopSlot={
+                    <>
+                      <section className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#1F2937] rounded-xl border border-[#1F2937] bg-[#111827]">
+                        <div className="p-3.5 sm:p-4">
+                          <span className="block text-xs text-slate-400">Session P/L</span>
+                          <span
+                            className={`mt-1 block font-mono text-lg sm:text-xl font-semibold tabular-nums ${
+                              session.totalProfit > 0
                                 ? 'text-[#00a79e]'
-                                : 'text-[#f59e0b]'
-                              : session.status === 'error'
-                              ? 'text-[#ff444f]'
-                              : 'text-slate-200'
-                          }`}
-                        >
-                          {statusLabel}
-                        </span>
-                      </div>
-                    </section>
+                                : session.totalProfit < 0
+                                ? 'text-[#ff444f]'
+                                : 'text-white'
+                            }`}
+                          >
+                            {session.totalProfit >= 0 ? '+' : ''}
+                            {session.totalProfit.toFixed(2)}{' '}
+                            <span className="text-xs font-normal text-slate-400">{currency}</span>
+                          </span>
+                        </div>
 
-                    <TickChart market={tickMarket} ticks={ticks} />
-                  </div>
-                </div>
+                        <div className="p-3.5 sm:p-4">
+                          <span className="block text-xs text-slate-400">Real Win / Loss</span>
+                          <span className="mt-1 block font-mono text-lg sm:text-xl font-semibold text-white tabular-nums">
+                            {session.realWins}W · {session.realLosses}L{' '}
+                            <span className="text-xs font-normal text-slate-400">
+                              ({winRate}%)
+                            </span>
+                          </span>
+                        </div>
+
+                        <div className="p-3.5 sm:p-4">
+                          <span className="block text-xs text-slate-400">Active Stake</span>
+                          <span className="mt-1 block font-mono text-lg sm:text-xl font-semibold text-white tabular-nums">
+                            {(session.status === 'idle'
+                              ? getInitialStakeForSettings(settings)
+                              : session.currentStake
+                            ).toFixed(2)}{' '}
+                            <span className="text-xs font-normal text-slate-400">
+                              {session.martingaleStep > 0
+                                ? `${currency} · Step ${session.martingaleStep}`
+                                : settings.fixedMart
+                                ? `${currency} · Fixed`
+                                : currency}
+                            </span>
+                          </span>
+                        </div>
+
+                        <div className="p-3.5 sm:p-4">
+                          <span className="block text-xs text-slate-400">Bot Status</span>
+                          <span
+                            className={`mt-1 block text-sm sm:text-base font-semibold truncate ${
+                              session.status === 'running'
+                                ? session.inRealPhase
+                                  ? 'text-[#00a79e]'
+                                  : 'text-[#f59e0b]'
+                                : session.status === 'error'
+                                ? 'text-[#ff444f]'
+                                : 'text-slate-200'
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </div>
+                      </section>
+
+                      <TickChart market={tickMarket} ticks={ticks} />
+                    </>
+                  }
+                />
               </>
             )}
 
@@ -997,6 +1004,10 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'readybots' && (
+              <ReadyBotsPage onImportToBuilder={() => setActiveTab('builder')} />
+            )}
+
             {activeTab === 'metatrader' && (
               <MetaTraderPage
                 account={account}
@@ -1011,7 +1022,7 @@ export default function App() {
         </main>
 
         {/* Global Run Panel across non-builder pages (Full-height Docked Sidebar on lg+, Expandable Bottom Drawer on mobile) */}
-        {activeTab !== 'builder' && (
+        {activeTab !== 'builder' && activeTab !== 'readybots' && (
           <RunPanel
             open={runPanelOpen}
             onToggleOpen={() => setRunPanelOpen(!runPanelOpen)}
