@@ -254,6 +254,20 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
   const [ouPatternSelection, setOuPatternSelection] = useState<'over1' | 'under8'>(() =>
     localStorage.getItem('autobot_ou_pattern_selection') === 'under8' ? 'under8' : 'over1'
   );
+  const [patternOuSwitchEnabled, setPatternOuSwitchEnabled] = useState(
+    () => localStorage.getItem('autobot_pattern_ou_switch_enabled') === 'true'
+  );
+  const [patternOuDirection, setPatternOuDirection] = useState<'over' | 'under'>(() =>
+    localStorage.getItem('autobot_pattern_ou_direction') === 'under' ? 'under' : 'over'
+  );
+  const [patternOuDigit, setPatternOuDigit] = useState(() => {
+    const raw = parseInt(localStorage.getItem('autobot_pattern_ou_digit') || '1', 10);
+    return isNaN(raw) ? 1 : Math.max(0, Math.min(9, raw));
+  });
+  const [patternOuConsecutive, setPatternOuConsecutive] = useState(() => {
+    const raw = parseInt(localStorage.getItem('autobot_pattern_ou_consecutive') || '5', 10);
+    return isNaN(raw) ? 5 : Math.max(1, Math.min(20, raw));
+  });
   const [analysisOppositeSignalEnabled, setAnalysisOppositeSignalEnabled] = useState(
     () => localStorage.getItem('autobot_analysis_opposite_signal') === 'true'
   );
@@ -281,6 +295,24 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     () =>
       localStorage.getItem('autobot_recovery_ou_pattern_selection') === 'under8' ? 'under8' : 'over1'
   );
+  const [recoveryPatternOuSwitchEnabled, setRecoveryPatternOuSwitchEnabled] = useState(
+    () => localStorage.getItem('autobot_recovery_pattern_ou_switch_enabled') === 'true'
+  );
+  const [recoveryPatternOuDirection, setRecoveryPatternOuDirection] = useState<'over' | 'under'>(
+    () =>
+      localStorage.getItem('autobot_recovery_pattern_ou_direction') === 'under' ? 'under' : 'over'
+  );
+  const [recoveryPatternOuDigit, setRecoveryPatternOuDigit] = useState(() => {
+    const raw = parseInt(localStorage.getItem('autobot_recovery_pattern_ou_digit') || '1', 10);
+    return isNaN(raw) ? 1 : Math.max(0, Math.min(9, raw));
+  });
+  const [recoveryPatternOuConsecutive, setRecoveryPatternOuConsecutive] = useState(() => {
+    const raw = parseInt(
+      localStorage.getItem('autobot_recovery_pattern_ou_consecutive') || '5',
+      10
+    );
+    return isNaN(raw) ? 5 : Math.max(1, Math.min(20, raw));
+  });
   const [recoveryPriceDigitsInput, setRecoveryPriceDigitsInput] = useState(
     () => localStorage.getItem('autobot_recovery_price_digits_input') || '.01, .1780, .392'
   );
@@ -414,12 +446,15 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     parseInt(localStorage.getItem('autobot_pmf_follower_len') || '2', 10)
   );
 
-  // Duration & Random Ticks
+  // Duration, Random Ticks & Trade on Every Tick
   const [tradeDuration, setTradeDuration] = useState(() =>
     Math.min(10, Math.max(1, parseInt(localStorage.getItem('autobot_trade_duration') || '2', 10)))
   );
   const [isRandomTicks, setIsRandomTicks] = useState(
     () => localStorage.getItem('autobot_random_ticks') === 'true'
+  );
+  const [tradeOnEveryTick, setTradeOnEveryTick] = useState(
+    () => localStorage.getItem('autobot_trade_on_every_tick') === 'true'
   );
 
   // Accumulator
@@ -494,11 +529,22 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
   );
 
   // Market & Execution controls
+  const [continuousTradingOnLoss, setContinuousTradingOnLoss] = useState(
+    () => localStorage.getItem('autobot_continuous_trading_on_loss') === 'true'
+  );
+  const [recoverOnLastLostDigit, setRecoverOnLastLostDigit] = useState(
+    () => localStorage.getItem('autobot_recover_on_last_lost_digit') !== 'false'
+  );
   const [isContinuousTrading, setIsContinuousTrading] = useState(
-    () => localStorage.getItem('autobot_continuous_trading') === 'true'
+    () =>
+      localStorage.getItem('autobot_continuous_trading_on_loss') !== 'true' &&
+      localStorage.getItem('autobot_continuous_trading') === 'true'
   );
   const [alternateMarketRecovery, setAlternateMarketRecovery] = useState(
-    () => localStorage.getItem('autobot_alternate_market_recovery') !== 'false'
+    () =>
+      localStorage.getItem('autobot_continuous_trading_on_loss') !== 'true' &&
+      localStorage.getItem('autobot_continuous_trading') !== 'true' &&
+      localStorage.getItem('autobot_alternate_market_recovery') !== 'false'
   );
   const [checkedMarkets, setCheckedMarkets] = useState<string[]>(() => {
     try {
@@ -541,6 +587,8 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
   const virtualLossesCount = cloudAutoBot?.virtualLosses ?? 0;
   const consecutiveVirtualLosses = cloudAutoBot?.consecVirtualLosses ?? 0;
   const lockedVirtualMarket = cloudAutoBot?.lockedVirtualMarket ?? null;
+  const continuousLossLockedMarket = cloudAutoBot?.continuousLossLockedMarket ?? null;
+  const continuousLossLockedDigit = cloudAutoBot?.continuousLossLockedDigit ?? null;
   const isCurrentTradeReal =
     cloudAutoBot?.isCurrentTradeReal ?? !(hasVirtualToken && useVirtualLoss && !virtualAfterRealLoss);
 
@@ -641,6 +689,10 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
       localStorage.setItem('autobot_ou_single_digit_max', String(ouSingleDigitMax));
       localStorage.setItem('autobot_is_edms_enabled', String(isEdmsEnabled));
       localStorage.setItem('autobot_ou_pattern_selection', ouPatternSelection);
+      localStorage.setItem('autobot_pattern_ou_switch_enabled', String(patternOuSwitchEnabled));
+      localStorage.setItem('autobot_pattern_ou_direction', patternOuDirection);
+      localStorage.setItem('autobot_pattern_ou_digit', String(patternOuDigit));
+      localStorage.setItem('autobot_pattern_ou_consecutive', String(patternOuConsecutive));
       localStorage.setItem('autobot_analysis_opposite_signal', String(analysisOppositeSignalEnabled));
       localStorage.setItem('autobot_is_recovery_streak_mode_enabled', String(isRecoveryStreakModeEnabled));
       localStorage.setItem('autobot_recovery_streak_mode', recoveryStreakMode);
@@ -649,6 +701,10 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
       localStorage.setItem('autobot_recovery_accumulator_growth_rate', String(recoveryAccumulatorGrowthRate));
       localStorage.setItem('autobot_recovery_accumulator_take_profit', String(recoveryAccumulatorTakeProfit));
       localStorage.setItem('autobot_recovery_ou_pattern_selection', recoveryOuPatternSelection);
+      localStorage.setItem('autobot_recovery_pattern_ou_switch_enabled', String(recoveryPatternOuSwitchEnabled));
+      localStorage.setItem('autobot_recovery_pattern_ou_direction', recoveryPatternOuDirection);
+      localStorage.setItem('autobot_recovery_pattern_ou_digit', String(recoveryPatternOuDigit));
+      localStorage.setItem('autobot_recovery_pattern_ou_consecutive', String(recoveryPatternOuConsecutive));
       localStorage.setItem('autobot_recovery_price_digits_input', recoveryPriceDigitsInput);
       localStorage.setItem('autobot_recovery_custom_pattern', recoveryCustomPattern);
       localStorage.setItem('autobot_recovery_streak_threshold', String(recoveryStreakThreshold));
@@ -690,6 +746,7 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
       localStorage.setItem('autobot_pmf_follower_len', String(pmfFollowerLen));
       localStorage.setItem('autobot_trade_duration', String(tradeDuration));
       localStorage.setItem('autobot_random_ticks', String(isRandomTicks));
+      localStorage.setItem('autobot_trade_on_every_tick', String(tradeOnEveryTick));
       localStorage.setItem('autobot_differs_noise_max_score', String(differsNoiseMaxScore));
       localStorage.setItem('autobot_differs_noise_min_calm_ticks', String(differsNoiseMinCalmTicks));
       localStorage.setItem('autobot_differs_noise_target_mode', differsNoiseTargetMode);
@@ -702,6 +759,8 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
       localStorage.setItem('autobot_pattern_rotational_mode', String(patternRotationalMode));
       localStorage.setItem('autobot_pattern_recovery_mode', String(patternRecoveryMode));
       localStorage.setItem('autobot_continuous_trading', String(isContinuousTrading));
+      localStorage.setItem('autobot_continuous_trading_on_loss', String(continuousTradingOnLoss));
+      localStorage.setItem('autobot_recover_on_last_lost_digit', String(recoverOnLastLostDigit));
       localStorage.setItem('autobot_alternate_market_recovery', String(alternateMarketRecovery));
       localStorage.setItem('autobot_checked_markets', JSON.stringify(checkedMarkets));
       localStorage.setItem('autobot_stake', String(stake));
@@ -777,16 +836,25 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     patternSmartDigit,
   ]);
 
+  const prevCloudAutoRestartRef = useRef<boolean | undefined>(undefined);
   useEffect(() => {
-    if (cloudAutoBot && !cloudAutoBot.running && autoRestartAfterTp && cloudAutoBot.autoRestartAfterTp === false) {
+    if (!cloudAutoBot) return;
+    const prev = prevCloudAutoRestartRef.current;
+    const next = cloudAutoBot.autoRestartAfterTp;
+    prevCloudAutoRestartRef.current = next;
+    if (prev === true && next === false && !cloudAutoBot.running) {
       setAutoRestartAfterTp(false);
     }
-  }, [cloudAutoBot, autoRestartAfterTp]);
+  }, [cloudAutoBot?.autoRestartAfterTp, cloudAutoBot?.running]);
 
   const syncingFromCloudRef = useRef(false);
   useEffect(() => {
     if (!cloudAutoBot?.alarms?.length) return;
     setAlarms((prev) => {
+      if (prev.length === 0) {
+        syncingFromCloudRef.current = true;
+        return [...cloudAutoBot.alarms];
+      }
       let changed = false;
       const next = prev.map((localAlarm) => {
         const remote = cloudAutoBot.alarms.find((ra) => ra.id === localAlarm.id);
@@ -831,6 +899,14 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
   isEdmsEnabledRef.current = isEdmsEnabled;
   const ouPatternSelectionRef = useRef(ouPatternSelection);
   ouPatternSelectionRef.current = ouPatternSelection;
+  const patternOuSwitchEnabledRef = useRef(patternOuSwitchEnabled);
+  patternOuSwitchEnabledRef.current = patternOuSwitchEnabled;
+  const patternOuDirectionRef = useRef(patternOuDirection);
+  patternOuDirectionRef.current = patternOuDirection;
+  const patternOuDigitRef = useRef(patternOuDigit);
+  patternOuDigitRef.current = patternOuDigit;
+  const patternOuConsecutiveRef = useRef(patternOuConsecutive);
+  patternOuConsecutiveRef.current = patternOuConsecutive;
   const analysisOppositeSignalEnabledRef = useRef(analysisOppositeSignalEnabled);
   analysisOppositeSignalEnabledRef.current = analysisOppositeSignalEnabled;
 
@@ -849,6 +925,14 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
   recoveryAccumulatorTakeProfitRef.current = recoveryAccumulatorTakeProfit;
   const recoveryOuPatternSelectionRef = useRef(recoveryOuPatternSelection);
   recoveryOuPatternSelectionRef.current = recoveryOuPatternSelection;
+  const recoveryPatternOuSwitchEnabledRef = useRef(recoveryPatternOuSwitchEnabled);
+  recoveryPatternOuSwitchEnabledRef.current = recoveryPatternOuSwitchEnabled;
+  const recoveryPatternOuDirectionRef = useRef(recoveryPatternOuDirection);
+  recoveryPatternOuDirectionRef.current = recoveryPatternOuDirection;
+  const recoveryPatternOuDigitRef = useRef(recoveryPatternOuDigit);
+  recoveryPatternOuDigitRef.current = recoveryPatternOuDigit;
+  const recoveryPatternOuConsecutiveRef = useRef(recoveryPatternOuConsecutive);
+  recoveryPatternOuConsecutiveRef.current = recoveryPatternOuConsecutive;
   const recoveryPriceDigitsInputRef = useRef(recoveryPriceDigitsInput);
   recoveryPriceDigitsInputRef.current = recoveryPriceDigitsInput;
   const recoveryCustomPatternRef = useRef(recoveryCustomPattern);
@@ -935,6 +1019,8 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
   tradeDurationRef.current = tradeDuration;
   const isRandomTicksRef = useRef(isRandomTicks);
   isRandomTicksRef.current = isRandomTicks;
+  const tradeOnEveryTickRef = useRef(tradeOnEveryTick);
+  tradeOnEveryTickRef.current = tradeOnEveryTick;
   const accumulatorGrowthRateRef = useRef(accumulatorGrowthRate);
   accumulatorGrowthRateRef.current = accumulatorGrowthRate;
   const accumulatorTakeProfitRef = useRef(accumulatorTakeProfit);
@@ -988,7 +1074,7 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     contractType,
     targetDigit,
     targetDigit2,
-    streakThreshold,
+    streakThreshold: Math.max(1, Math.min(20, Number(streakThreshold) || 4)),
     isLossStreakThresholdEnabled,
     lossStreakThreshold,
     streakMode,
@@ -998,6 +1084,13 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     ouSingleDigitMax,
     isEdmsEnabled,
     ouPatternSelection,
+    patternOuSwitchEnabled,
+    patternOuDirection,
+    patternOuDigit:
+      patternOuDirection === 'under'
+        ? Math.max(1, Math.min(9, patternOuDigit))
+        : Math.max(0, Math.min(8, patternOuDigit)),
+    patternOuConsecutive: Math.max(1, Math.min(20, Number(patternOuConsecutive) || 5)),
     analysisOppositeSignalEnabled,
     isRecoveryStreakModeEnabled,
     recoveryStreakMode,
@@ -1006,9 +1099,19 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     recoveryAccumulatorGrowthRate,
     recoveryAccumulatorTakeProfit,
     recoveryOuPatternSelection,
+    recoveryPatternOuSwitchEnabled,
+    recoveryPatternOuDirection,
+    recoveryPatternOuDigit:
+      recoveryPatternOuDirection === 'under'
+        ? Math.max(1, Math.min(9, recoveryPatternOuDigit))
+        : Math.max(0, Math.min(8, recoveryPatternOuDigit)),
+    recoveryPatternOuConsecutive: Math.max(
+      1,
+      Math.min(20, Number(recoveryPatternOuConsecutive) || 5)
+    ),
     recoveryPriceDigitsInput,
     recoveryCustomPattern,
-    recoveryStreakThreshold,
+    recoveryStreakThreshold: Math.max(1, Math.min(20, Number(recoveryStreakThreshold) || 4)),
     recoveryIsLossStreakThresholdEnabled,
     recoveryLossStreakThreshold,
     recoveryPercentageThreshold,
@@ -1046,8 +1149,9 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     pmfPatternLen,
     pmfMinOccurrences,
     pmfFollowerLen,
-    tradeDuration,
-    isRandomTicks,
+    tradeDuration: tradeOnEveryTick && contractType !== 'accumulator' ? 1 : tradeDuration,
+    isRandomTicks: tradeOnEveryTick ? false : isRandomTicks,
+    tradeOnEveryTick: contractType === 'accumulator' ? false : tradeOnEveryTick,
     accumulatorGrowthRate,
     accumulatorTakeProfit,
     accuStrategies,
@@ -1064,6 +1168,8 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     patternRotationalMode,
     patternRecoveryMode,
     isContinuousTrading,
+    continuousTradingOnLoss,
+    recoverOnLastLostDigit,
     alternateMarketRecovery,
     checkedMarkets,
     stake,
@@ -1091,9 +1197,62 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
   const configSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const configSignature = JSON.stringify(buildCloudConfig());
 
+  const syncConfigNow = useCallback(
+    (override?: Partial<AutoBotCloudConfig>) => {
+      if (configSyncTimerRef.current) {
+        clearTimeout(configSyncTimerRef.current);
+        configSyncTimerRef.current = null;
+      }
+      const payload: AutoBotCloudConfig = {
+        ...buildCloudConfigRef.current(override?.alarms),
+        ...override,
+        timezoneOffsetMinutes: new Date().getTimezoneOffset(),
+      };
+      fetch('/api/cloud-bots/autobot/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.cloudBots && onCloudBotsUpdate) onCloudBotsUpdate(d.cloudBots);
+        })
+        .catch(() => {});
+    },
+    [onCloudBotsUpdate]
+  );
+
   useEffect(() => {
     if (!hasMountedConfigSyncRef.current) {
       hasMountedConfigSyncRef.current = true;
+      // Ensure timezoneOffsetMinutes and config sync to cloud immediately on mount
+      // Omit empty local alarms on initial mount so cloud-persisted alarms hydrate safely
+      let initialPatch: Partial<AutoBotCloudConfig>;
+      if (isRunning) {
+        initialPatch = {
+          ...(alarms.length > 0 ? { alarms } : {}),
+          isAlarmSchedulerEnabled,
+          timezoneOffsetMinutes: new Date().getTimezoneOffset(),
+        };
+      } else {
+        const fullCfg = buildCloudConfigRef.current();
+        if (alarms.length === 0) {
+          const { alarms: _omitAlarms, ...rest } = fullCfg;
+          initialPatch = rest;
+        } else {
+          initialPatch = fullCfg;
+        }
+      }
+      fetch('/api/cloud-bots/autobot/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(initialPatch),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.cloudBots && onCloudBotsUpdate) onCloudBotsUpdate(d.cloudBots);
+        })
+        .catch(() => {});
       return;
     }
     if (syncingFromCloudRef.current) {
@@ -1103,21 +1262,12 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     if (isRunning) return;
     if (configSyncTimerRef.current) clearTimeout(configSyncTimerRef.current);
     configSyncTimerRef.current = setTimeout(() => {
-      fetch('/api/cloud-bots/autobot/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildCloudConfigRef.current()),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.cloudBots && onCloudBotsUpdate) onCloudBotsUpdate(d.cloudBots);
-        })
-        .catch(() => {});
+      syncConfigNow();
     }, 350);
     return () => {
       if (configSyncTimerRef.current) clearTimeout(configSyncTimerRef.current);
     };
-  }, [configSignature, isRunning, onCloudBotsUpdate]);
+  }, [configSignature, isRunning, onCloudBotsUpdate, syncConfigNow]);
 
   const handleStartBot = useCallback(async () => {
     if (!connected) {
@@ -1190,18 +1340,23 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
 
   const syncAlarmsToCloud = useCallback(
     (nextAlarms: AutoBotAlarm[]) => {
-      fetch('/api/cloud-bots/autobot/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildCloudConfigRef.current(nextAlarms)),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.cloudBots && onCloudBotsUpdate) onCloudBotsUpdate(d.cloudBots);
-        })
-        .catch(() => {});
+      syncConfigNow({
+        alarms: nextAlarms,
+        isAlarmSchedulerEnabled,
+      });
     },
-    [onCloudBotsUpdate]
+    [syncConfigNow, isAlarmSchedulerEnabled]
+  );
+
+  const handleSetAlarmSchedulerEnabled = useCallback(
+    (val: boolean) => {
+      setIsAlarmSchedulerEnabled(val);
+      syncConfigNow({
+        alarms,
+        isAlarmSchedulerEnabled: val,
+      });
+    },
+    [alarms, syncConfigNow]
   );
 
   const handleAddAlarm = (e?: React.FormEvent) => {
@@ -1347,6 +1502,39 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
           const activeOuPatternSelection = isRecActive
             ? recoveryOuPatternSelectionRef.current
             : ouPatternSelectionRef.current;
+          const activePatternOuSwitchEnabled = isRecActive
+            ? recoveryPatternOuSwitchEnabledRef.current
+            : patternOuSwitchEnabledRef.current;
+          const activePatternOuDirection: 'over' | 'under' =
+            (isRecActive
+              ? recoveryPatternOuDirectionRef.current
+              : patternOuDirectionRef.current) === 'under'
+              ? 'under'
+              : 'over';
+          const rawPatternOuDigit = isRecActive
+            ? recoveryPatternOuDigitRef.current
+            : patternOuDigitRef.current;
+          const activePatternOuDigit =
+            activePatternOuDirection === 'under'
+              ? rawPatternOuDigit >= 1 && rawPatternOuDigit <= 9
+                ? rawPatternOuDigit
+                : 8
+              : rawPatternOuDigit >= 0 && rawPatternOuDigit <= 8
+              ? rawPatternOuDigit
+              : 1;
+          const activePatternOuConsecutive = Math.max(
+            1,
+            Math.min(
+              20,
+              Math.round(
+                Number(
+                  isRecActive
+                    ? recoveryPatternOuConsecutiveRef.current
+                    : patternOuConsecutiveRef.current
+                ) || 5
+              )
+            )
+          );
           const activeCustomPattern = isRecActive
             ? recoveryCustomPatternRef.current
             : customPatternRef.current;
@@ -1381,76 +1569,130 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
 
           const coldDigit = computeDiffersSignal(history, symbol).prediction;
 
+          const resolveConsecOuRule = (): { dir: 'over' | 'under'; barrier: number } => {
+            if (activeContractType === 'digitover') {
+              const b =
+                activeTargetDigit >= 0 && activeTargetDigit <= 8 ? activeTargetDigit : 1;
+              return { dir: 'over', barrier: b };
+            }
+            if (activeContractType === 'digitunder') {
+              const b =
+                activeTargetDigit >= 1 && activeTargetDigit <= 9 ? activeTargetDigit : 8;
+              return { dir: 'under', barrier: b };
+            }
+            if (activePatternOuSwitchEnabled) {
+              return { dir: activePatternOuDirection, barrier: activePatternOuDigit };
+            }
+            if (activeOuPatternSelection === 'under8') {
+              return { dir: 'under', barrier: 8 };
+            }
+            return { dir: 'over', barrier: 1 };
+          };
+
           // Pattern Matching
           let patternMatched = false;
           let bestDifferDigit: number | undefined = undefined;
           let matchedPatternKey: string | undefined = undefined;
+          let patternOuStreak = 0;
 
           if (activeStreakMode === 'pattern') {
-            const parsedSubPatterns = activeCustomPattern
-              .split(',')
-              .map((part) => {
-                const trimmed = part.trim();
-                if (trimmed.includes('=')) {
-                  const eqIndex = trimmed.indexOf('=');
-                  const seqStr = trimmed.slice(0, eqIndex).replace(/[^0-9]/g, '');
-                  const digitStr = trimmed.slice(eqIndex + 1).replace(/[^0-9]/g, '');
-                  const dVal = digitStr.length > 0 ? parseInt(digitStr, 10) : undefined;
-                  return { sequence: seqStr, digit: dVal };
-                }
-                return { sequence: trimmed.replace(/[^0-9]/g, ''), digit: undefined };
-              })
-              .filter((p) => p.sequence.length > 0);
-
-            let matchedDigitSpec: number | undefined = undefined;
-            patternMatched = parsedSubPatterns.some((p) => {
-              const patDigits = p.sequence.split('').map((c) => parseInt(c, 10));
-              if (patDigits.length > 0 && history.length >= patDigits.length) {
-                const lastSlice = history.slice(-patDigits.length);
-                if (patDigits.every((val, idx) => lastSlice[idx] === val)) {
-                  const pKey = p.digit !== undefined ? `${p.sequence}=${p.digit}` : p.sequence;
-                  if (
-                    activePatternRecoveryMode &&
-                    consecLossesRef.current > 0 &&
-                    lostPatternsRef.current.includes(pKey)
-                  ) {
-                    return false;
-                  }
-                  if (activePatternRotationalMode) {
-                    const rotIdx = patternRotationalIdx.current[p.sequence] || 0;
-                    matchedDigitSpec = patDigits[rotIdx % patDigits.length];
-                  } else if (p.digit !== undefined) {
-                    matchedDigitSpec = p.digit;
-                  }
-                  matchedPatternKey = pKey;
-                  return true;
-                }
+            if (activePatternOuSwitchEnabled) {
+              const recentPatternSlice = history.slice(-30);
+              for (let i = recentPatternSlice.length - 1; i >= 0; i--) {
+                const d = recentPatternSlice[i];
+                const isOpp =
+                  activePatternOuDirection === 'under'
+                    ? d >= activePatternOuDigit
+                    : d <= activePatternOuDigit;
+                if (isOpp) patternOuStreak++;
+                else break;
               }
-              return false;
-            });
+              if (patternOuStreak >= activePatternOuConsecutive) {
+                patternMatched = true;
+                bestDifferDigit = activePatternOuDigit;
+                matchedPatternKey = `OU:${activePatternOuDirection}${activePatternOuDigit}x${activePatternOuConsecutive}`;
+              }
+            } else {
+              const parsedSubPatterns = activeCustomPattern
+                .split(',')
+                .map((part) => {
+                  const trimmed = part.trim();
+                  if (trimmed.includes('=')) {
+                    const eqIndex = trimmed.indexOf('=');
+                    const seqStr = trimmed.slice(0, eqIndex).replace(/[^0-9]/g, '');
+                    const digitStr = trimmed.slice(eqIndex + 1).replace(/[^0-9]/g, '');
+                    const dVal = digitStr.length > 0 ? parseInt(digitStr, 10) : undefined;
+                    return { sequence: seqStr, digit: dVal };
+                  }
+                  return { sequence: trimmed.replace(/[^0-9]/g, ''), digit: undefined };
+                })
+                .filter((p) => p.sequence.length > 0);
 
-            if (patternMatched) {
-              if (matchedDigitSpec !== undefined) {
-                bestDifferDigit = matchedDigitSpec;
-              } else if (activePatternSmartMode) {
-                const smartD = isRecActive
-                  ? recoveryPatternSmartDigitRef.current
-                  : patternSmartDigitRef.current;
-                if (smartD !== null) {
-                  bestDifferDigit = smartD;
-                } else {
-                  bestDifferDigit = computeDiffersSignal(history.slice(-15), symbol).prediction;
+              let matchedDigitSpec: number | undefined = undefined;
+              patternMatched = parsedSubPatterns.some((p) => {
+                const patDigits = p.sequence.split('').map((c) => parseInt(c, 10));
+                if (patDigits.length > 0 && history.length >= patDigits.length) {
+                  const lastSlice = history.slice(-patDigits.length);
+                  if (patDigits.every((val, idx) => lastSlice[idx] === val)) {
+                    const pKey = p.digit !== undefined ? `${p.sequence}=${p.digit}` : p.sequence;
+                    if (
+                      activePatternRecoveryMode &&
+                      consecLossesRef.current > 0 &&
+                      lostPatternsRef.current.includes(pKey)
+                    ) {
+                      return false;
+                    }
+                    if (activePatternRotationalMode) {
+                      const rotIdx = patternRotationalIdx.current[p.sequence] || 0;
+                      matchedDigitSpec = patDigits[rotIdx % patDigits.length];
+                    } else if (p.digit !== undefined) {
+                      matchedDigitSpec = p.digit;
+                    }
+                    matchedPatternKey = pKey;
+                    return true;
+                  }
                 }
-              } else {
-                bestDifferDigit = activeTargetDigit !== -1 ? activeTargetDigit : digit;
+                return false;
+              });
+
+              if (patternMatched) {
+                if (matchedDigitSpec !== undefined) {
+                  bestDifferDigit = matchedDigitSpec;
+                } else if (activePatternSmartMode) {
+                  const smartD = isRecActive
+                    ? recoveryPatternSmartDigitRef.current
+                    : patternSmartDigitRef.current;
+                  if (smartD !== null) {
+                    bestDifferDigit = smartD;
+                  } else {
+                    bestDifferDigit = computeDiffersSignal(history.slice(-15), symbol).prediction;
+                  }
+                } else {
+                  bestDifferDigit = activeTargetDigit !== -1 ? activeTargetDigit : digit;
+                }
               }
             }
           }
 
           // Consecutive Streak / Digit Matching
           let currentStreak = 0;
-          const recentSubset = history.slice(-15);
-          if (activeStreakMode === 'consecutive' && activeTargetDigit === -1) {
+          const recentSubset = history.slice(-30);
+          if (activeStreakMode === 'pattern' && activePatternOuSwitchEnabled) {
+            currentStreak = patternOuStreak;
+          } else if (
+            activeStreakMode === 'consecutive' &&
+            (activeContractType === 'digitover' ||
+              activeContractType === 'digitunder' ||
+              activeContractType === 'over_under')
+          ) {
+            const rule = resolveConsecOuRule();
+            for (let i = recentSubset.length - 1; i >= 0; i--) {
+              const d = recentSubset[i];
+              const isOpp = rule.dir === 'under' ? d >= rule.barrier : d <= rule.barrier;
+              if (isOpp) currentStreak++;
+              else break;
+            }
+          } else if (activeStreakMode === 'consecutive' && activeTargetDigit === -1) {
             const lastD = recentSubset[recentSubset.length - 1];
             for (let i = recentSubset.length - 1; i >= 0; i--) {
               if (recentSubset[i] === lastD) currentStreak++;
@@ -2014,7 +2256,21 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
 
   const handleContractTypeChange = (typeId: AutoBotContractType) => {
     setContractTypeState(typeId);
-    if (typeId === 'digitover') {
+    if (typeId === 'accumulator') {
+      if (tradeOnEveryTick) setTradeOnEveryTick(false);
+      if (isCirclesMode) setIsCirclesMode(false);
+      if (
+        ['over_under', 'consecutive_touch', 'analysis_tool'].includes(streakMode) ||
+        streakMode.startsWith('circle_')
+      ) {
+        setStreakMode('consecutive');
+      }
+    } else if (typeId === 'digitdiff') {
+      if (streakMode === 'circle_over_under') setStreakMode('circle_green');
+      else if (['over_under', 'consecutive_touch'].includes(streakMode)) {
+        setStreakMode('consecutive');
+      }
+    } else if (typeId === 'digitover') {
       if (targetDigit < 0 || targetDigit > 8) setTargetDigit(2);
       if (['types', 'axa', 'differs_noise', 'lad_prng', 'over_under'].includes(streakMode)) {
         setStreakMode('consecutive');
@@ -2026,11 +2282,25 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
       }
     } else if (typeId === 'digitmatch') {
       if (targetDigit < 0 || targetDigit > 9) setTargetDigit(4);
-      if (['types', 'axa', 'differs_noise', 'percentage', 'over_under'].includes(streakMode)) {
+      if (streakMode === 'circle_over_under') setStreakMode('circle_green');
+      else if (
+        ['types', 'axa', 'differs_noise', 'percentage', 'over_under', 'consecutive_touch'].includes(
+          streakMode
+        )
+      ) {
         setStreakMode('consecutive');
       }
     } else if (typeId === 'over_under') {
-      if (!['consecutive_touch', 'pattern', 'over_under', 'analysis_tool', 'circle_over_under'].includes(streakMode)) {
+      if (
+        ![
+          'consecutive_touch',
+          'consecutive',
+          'pattern',
+          'over_under',
+          'analysis_tool',
+          'circle_over_under',
+        ].includes(streakMode)
+      ) {
         setStreakMode('over_under');
       }
     }
@@ -2072,6 +2342,21 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     symbol?: string
   ) => {
     if (streakMode === 'pattern') {
+      if (patternOuSwitchEnabled) {
+        const b =
+          patternOuDirection === 'under'
+            ? Math.max(1, Math.min(9, patternOuDigit))
+            : Math.max(0, Math.min(8, patternOuDigit));
+        const isOpp = patternOuDirection === 'under' ? digit >= b : digit <= b;
+        if (!digits || index === undefined) return isOpp;
+        let trailingOpp = 0;
+        for (let i = digits.length - 1; i >= 0; i--) {
+          const cur = digits[i];
+          if (patternOuDirection === 'under' ? cur >= b : cur <= b) trailingOpp++;
+          else break;
+        }
+        return isOpp && index >= digits.length - trailingOpp;
+      }
       if (!digits || index === undefined) return false;
       const subPatterns = customPattern
         .split(',')
@@ -2099,8 +2384,39 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
       const td = marketTicks[symbol];
       return Boolean(td?.typesSignal && digit === td.typesSignal.prediction);
     }
+    if (streakMode === 'consecutive') {
+      if (contractType === 'digitover') {
+        const b = targetDigit >= 0 && targetDigit <= 8 ? targetDigit : 1;
+        return digit <= b;
+      }
+      if (contractType === 'digitunder') {
+        const b = targetDigit >= 1 && targetDigit <= 9 ? targetDigit : 8;
+        return digit >= b;
+      }
+      if (contractType === 'over_under') {
+        const dir = patternOuSwitchEnabled
+          ? patternOuDirection
+          : ouPatternSelection === 'under8'
+          ? 'under'
+          : 'over';
+        const b =
+          dir === 'under'
+            ? patternOuSwitchEnabled
+              ? Math.max(1, Math.min(9, patternOuDigit))
+              : 8
+            : patternOuSwitchEnabled
+            ? Math.max(0, Math.min(8, patternOuDigit))
+            : 1;
+        return dir === 'under' ? digit >= b : digit <= b;
+      }
+      if (targetDigit === -1) {
+        return lastDigit !== undefined && digit === lastDigit;
+      }
+      if (contractType === 'dual_ou') return digit > targetDigit || digit < targetDigit2;
+      return digit === targetDigit;
+    }
     if (targetDigit === -1) {
-      return streakMode === 'consecutive' && lastDigit !== undefined && digit === lastDigit;
+      return false;
     }
     if (streakMode === 'percentage') {
       if (contractType === 'digitover') return digit > targetDigit;
@@ -2108,7 +2424,6 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
       if (contractType === 'dual_ou') return digit > targetDigit || digit < targetDigit2;
       return false;
     }
-    if (streakMode === 'consecutive') return digit === targetDigit;
     if (contractType === 'digitover') return digit > targetDigit;
     if (contractType === 'digitunder') return digit < targetDigit;
     if (contractType === 'digitdiff') return digit !== targetDigit;
@@ -2117,8 +2432,11 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
     return false;
   };
 
-  const activeSessionProfit =
-    cumulativeSessionProfit !== 0 ? cumulativeSessionProfit : sessionProfit;
+  const activeSessionProfit = autoRestartAfterTp
+    ? cumulativeSessionProfit
+    : cumulativeSessionProfit !== 0
+    ? cumulativeSessionProfit
+    : sessionProfit;
 
   return (
     <div className="flex-1 flex flex-col md:flex-row min-h-0 bg-[#0a0b0d] rounded-xl border border-[#1F2937] overflow-hidden select-none relative">
@@ -2230,16 +2548,18 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
             )}
           </div>
 
-          {/* DURATION (TICKS) & RANDOM TICKS SWITCH */}
+          {/* DURATION (TICKS), RANDOM TICKS & TRADE ON EVERY TICK */}
           {contractType !== 'accumulator' && (
             <div className="p-3 bg-[#0e0f11] border border-[#222428] rounded-xl space-y-3">
               <div className="flex items-center justify-between">
                 <div>
                   <span className="block text-[10px] font-black uppercase tracking-[0.15em] text-slate-400">
-                    Duration (Ticks)
+                    {tradeOnEveryTick ? 'Duration (1 tick locked)' : 'Duration (Ticks)'}
                   </span>
                   <span className="block text-[8.5px] text-slate-500 font-medium leading-none mt-0.5">
-                    Active for Differ & O/U
+                    {tradeOnEveryTick
+                      ? 'Overridden by Trade on Every Tick (1t per signal)'
+                      : 'Active for Differ & O/U'}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -2247,8 +2567,8 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
                     type="number"
                     min={1}
                     max={10}
-                    value={tradeDuration}
-                    disabled={isRunning || isRandomTicks}
+                    value={tradeOnEveryTick ? 1 : tradeDuration}
+                    disabled={isRunning || isRandomTicks || tradeOnEveryTick}
                     onChange={(e) =>
                       setTradeDuration(
                         Math.min(10, Math.max(1, parseInt(e.target.value, 10) || 1))
@@ -2256,7 +2576,8 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
                     }
                     className={cn(
                       'w-14 bg-[#14161a] border border-[#222428] text-white font-mono font-bold text-xs rounded-lg px-2.5 py-1.5 text-center outline-none focus:border-[#ff444f]',
-                      (isRunning || isRandomTicks) && 'opacity-50 cursor-not-allowed'
+                      (isRunning || isRandomTicks || tradeOnEveryTick) &&
+                        'opacity-50 cursor-not-allowed'
                     )}
                   />
                   <span className="text-[11px] font-bold text-slate-400">Ticks</span>
@@ -2264,26 +2585,87 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-[#222428]/60">
-                <span className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-400">
-                  Random Ticks Switch
-                </span>
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-400">
+                    Random Ticks Switch
+                  </span>
+                  {tradeOnEveryTick && (
+                    <span className="block text-[8px] text-slate-500 leading-none mt-0.5">
+                      Locked to 1t while Trade on Every Tick is ON
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
-                  disabled={isRunning}
+                  disabled={isRunning || tradeOnEveryTick}
                   onClick={() => setIsRandomTicks(!isRandomTicks)}
                   className={cn(
                     'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
-                    isRandomTicks ? 'bg-[#ff444f]' : 'bg-zinc-700',
-                    isRunning && 'opacity-50 cursor-not-allowed'
+                    isRandomTicks && !tradeOnEveryTick ? 'bg-[#ff444f]' : 'bg-zinc-700',
+                    (isRunning || tradeOnEveryTick) && 'opacity-50 cursor-not-allowed'
                   )}
                 >
                   <span
                     className={cn(
                       'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-                      isRandomTicks ? 'translate-x-4' : 'translate-x-0'
+                      isRandomTicks && !tradeOnEveryTick ? 'translate-x-4' : 'translate-x-0'
                     )}
                   />
                 </button>
+              </div>
+
+              <div
+                className={cn(
+                  'rounded-lg border p-2.5 transition-colors space-y-1.5',
+                  tradeOnEveryTick
+                    ? 'border-blue-500/60 bg-blue-600/10'
+                    : 'border-[#222428] bg-[#14161a]/60'
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[10px] font-black uppercase tracking-[0.1em] text-white truncate">
+                      Trade on Every Tick
+                    </span>
+                    <span className="rounded bg-blue-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-blue-300 shrink-0">
+                      1t
+                    </span>
+                    <span
+                      className={cn(
+                        'text-[8px] font-black px-1.5 py-0.5 rounded font-mono uppercase shrink-0',
+                        tradeOnEveryTick
+                          ? 'bg-blue-500/25 text-blue-300 border border-blue-500/40'
+                          : 'bg-white/5 text-slate-500 border border-white/10'
+                      )}
+                    >
+                      {tradeOnEveryTick ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <button
+                    id="autobot-trade-on-every-tick-switch"
+                    type="button"
+                    role="switch"
+                    aria-checked={tradeOnEveryTick}
+                    aria-label="Trade on Every Tick"
+                    disabled={isRunning}
+                    onClick={() => setTradeOnEveryTick(!tradeOnEveryTick)}
+                    className={cn(
+                      'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
+                      tradeOnEveryTick ? 'bg-blue-500' : 'bg-zinc-700',
+                      isRunning && 'opacity-50 cursor-not-allowed'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                        tradeOnEveryTick ? 'translate-x-4' : 'translate-x-0'
+                      )}
+                    />
+                  </button>
+                </div>
+                <p className="text-[9px] text-slate-400 leading-relaxed">
+                  Executes 1-tick contracts strictly 1 by 1 on triggered ticks (one active contract at a time across all markets) with full Martingale &amp; recovery.
+                </p>
               </div>
             </div>
           )}
@@ -2550,6 +2932,7 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
                       <>
                         {(
                           [
+                            { id: 'consecutive', label: 'Consecutive', tone: 'red' },
                             { id: 'consecutive_touch', label: 'Streak & Touch', tone: 'teal' },
                             { id: 'pattern', label: 'Pattern', tone: 'red' },
                             { id: 'over_under', label: 'Over 1 / Under 8 Scanner', tone: 'teal' },
@@ -2850,65 +3233,206 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
                       </div>
 
                       {recoveryStreakMode === 'pattern' && (
-                        <div className="space-y-1.5">
-                          <input
-                            type="text"
-                            disabled={isRunning}
-                            value={recoveryCustomPattern}
-                            onChange={(e) =>
-                              setRecoveryCustomPattern(e.target.value.replace(/[^0-9,=]/g, ''))
-                            }
-                            placeholder="Recovery patterns e.g. 686 or 23=2"
-                            className="w-full bg-[#0e0f11] border border-[#222428] text-white text-[11px] font-mono rounded-lg px-2.5 py-1.5 outline-none"
-                          />
-                          <div className="flex flex-wrap gap-2 text-[9px] text-slate-300">
-                            <label className="flex items-center gap-1 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={recoveryPatternSmartMode}
-                                onChange={(e) => setRecoveryPatternSmartMode(e.target.checked)}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2 bg-[#0e0f11] border border-[#222428] rounded-lg px-2.5 py-1.5">
+                            <span className="text-[9.5px] font-black uppercase text-slate-300">
+                              Over / Under Switch
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isRunning}
+                              onClick={() =>
+                                setRecoveryPatternOuSwitchEnabled(!recoveryPatternOuSwitchEnabled)
+                              }
+                              className={cn(
+                                'relative inline-flex h-4 w-8 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors',
+                                recoveryPatternOuSwitchEnabled ? 'bg-[#00a79e]' : 'bg-[#222428]'
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  'pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition',
+                                  recoveryPatternOuSwitchEnabled ? 'translate-x-4' : 'translate-x-0'
+                                )}
                               />
-                              Smart Diff
-                            </label>
-                            <label className="flex items-center gap-1 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={recoveryPatternRotationalMode}
-                                onChange={(e) =>
-                                  setRecoveryPatternRotationalMode(e.target.checked)
-                                }
-                              />
-                              Rotational
-                            </label>
-                            <label className="flex items-center gap-1 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={recoveryPatternRecoveryMode}
-                                onChange={(e) => setRecoveryPatternRecoveryMode(e.target.checked)}
-                              />
-                              Safeguard
-                            </label>
+                            </button>
                           </div>
+
+                          {recoveryPatternOuSwitchEnabled ? (
+                            <div className="space-y-2 bg-[#0e0f11] border border-[#00a79e]/30 rounded-lg p-2">
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isRunning}
+                                  onClick={() => {
+                                    setRecoveryPatternOuDirection('over');
+                                    if (recoveryPatternOuDigit > 8 || recoveryPatternOuDigit === 8) {
+                                      setRecoveryPatternOuDigit(1);
+                                    }
+                                  }}
+                                  className={cn(
+                                    'py-1 rounded text-[10px] font-black uppercase border cursor-pointer',
+                                    recoveryPatternOuDirection === 'over'
+                                      ? 'bg-[#00a79e]/20 border-[#00a79e] text-[#00a79e]'
+                                      : 'bg-[#14161a] border-[#222428] text-slate-400'
+                                  )}
+                                >
+                                  OVER
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isRunning}
+                                  onClick={() => {
+                                    setRecoveryPatternOuDirection('under');
+                                    if (recoveryPatternOuDigit < 1 || recoveryPatternOuDigit === 1) {
+                                      setRecoveryPatternOuDigit(8);
+                                    }
+                                  }}
+                                  className={cn(
+                                    'py-1 rounded text-[10px] font-black uppercase border cursor-pointer',
+                                    recoveryPatternOuDirection === 'under'
+                                      ? 'bg-[#ff444f]/20 border-[#ff444f] text-[#ff444f]'
+                                      : 'bg-[#14161a] border-[#222428] text-slate-400'
+                                  )}
+                                >
+                                  UNDER
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-9 gap-1">
+                                {(recoveryPatternOuDirection === 'over'
+                                  ? [0, 1, 2, 3, 4, 5, 6, 7, 8]
+                                  : [1, 2, 3, 4, 5, 6, 7, 8, 9]
+                                ).map((d) => (
+                                  <button
+                                    key={d}
+                                    type="button"
+                                    disabled={isRunning}
+                                    onClick={() => setRecoveryPatternOuDigit(d)}
+                                    className={cn(
+                                      'h-6 rounded text-[10px] font-mono font-black border cursor-pointer',
+                                      recoveryPatternOuDigit === d
+                                        ? recoveryPatternOuDirection === 'over'
+                                          ? 'bg-[#00a79e] border-[#00a79e] text-black'
+                                          : 'bg-[#ff444f] border-[#ff444f] text-white'
+                                        : 'bg-[#14161a] border-[#222428] text-slate-300'
+                                    )}
+                                  >
+                                    {d}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[9.5px] font-bold text-slate-400">
+                                  Consecutive Digits:
+                                </span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={20}
+                                  disabled={isRunning}
+                                  value={recoveryPatternOuConsecutive > 0 ? recoveryPatternOuConsecutive : ''}
+                                  onChange={(e) => {
+                                    if (e.target.value === '') {
+                                      setRecoveryPatternOuConsecutive(0);
+                                      setRecoveryStreakThreshold(0);
+                                      return;
+                                    }
+                                    const v = Math.max(
+                                      1,
+                                      Math.min(20, parseInt(e.target.value, 10) || 1)
+                                    );
+                                    setRecoveryPatternOuConsecutive(v);
+                                    setRecoveryStreakThreshold(v);
+                                  }}
+                                  onBlur={() => {
+                                    if (!recoveryPatternOuConsecutive || recoveryPatternOuConsecutive < 1) {
+                                      setRecoveryPatternOuConsecutive(5);
+                                      setRecoveryStreakThreshold(5);
+                                    }
+                                  }}
+                                  className="w-16 bg-[#14161a] border border-[#222428] text-white text-xs font-mono font-bold rounded px-2 py-1 text-center"
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <input
+                                type="text"
+                                disabled={isRunning}
+                                value={recoveryCustomPattern}
+                                onChange={(e) =>
+                                  setRecoveryCustomPattern(e.target.value.replace(/[^0-9,=]/g, ''))
+                                }
+                                placeholder="Recovery patterns e.g. 686 or 23=2"
+                                className="w-full bg-[#0e0f11] border border-[#222428] text-white text-[11px] font-mono rounded-lg px-2.5 py-1.5 outline-none"
+                              />
+                              <div className="flex flex-wrap gap-2 text-[9px] text-slate-300">
+                                <label className="flex items-center gap-1 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={recoveryPatternSmartMode}
+                                    onChange={(e) => setRecoveryPatternSmartMode(e.target.checked)}
+                                  />
+                                  Smart Diff
+                                </label>
+                                <label className="flex items-center gap-1 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={recoveryPatternRotationalMode}
+                                    onChange={(e) =>
+                                      setRecoveryPatternRotationalMode(e.target.checked)
+                                    }
+                                  />
+                                  Rotational
+                                </label>
+                                <label className="flex items-center gap-1 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={recoveryPatternRecoveryMode}
+                                    onChange={(e) => setRecoveryPatternRecoveryMode(e.target.checked)}
+                                  />
+                                  Safeguard
+                                </label>
+                              </div>
+                            </>
+                          )}
                         </div>
                       )}
 
                       {recoveryStreakMode === 'consecutive' && (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] text-slate-400">Rec. Streak:</span>
-                          <select
-                            disabled={isRunning}
-                            value={recoveryStreakThreshold}
-                            onChange={(e) =>
-                              setRecoveryStreakThreshold(parseInt(e.target.value, 10))
-                            }
-                            className="bg-[#0e0f11] border border-[#222428] text-white text-[11px] font-bold rounded-lg px-2 py-1"
-                          >
-                            {[1, 2, 3, 4, 5, 6].map((n) => (
-                              <option key={n} value={n}>
-                                {n} Exact
-                              </option>
-                            ))}
-                          </select>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] text-slate-400">Rec. Consecutive:</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              disabled={isRunning}
+                              value={recoveryStreakThreshold > 0 ? recoveryStreakThreshold : ''}
+                              onChange={(e) => {
+                                if (e.target.value === '') {
+                                  setRecoveryStreakThreshold(0);
+                                  setRecoveryPatternOuConsecutive(0);
+                                  return;
+                                }
+                                const v = Math.max(
+                                  1,
+                                  Math.min(20, parseInt(e.target.value, 10) || 1)
+                                );
+                                setRecoveryStreakThreshold(v);
+                                setRecoveryPatternOuConsecutive(v);
+                              }}
+                              onBlur={() => {
+                                if (!recoveryStreakThreshold || recoveryStreakThreshold < 1) {
+                                  setRecoveryStreakThreshold(4);
+                                  setRecoveryPatternOuConsecutive(4);
+                                }
+                              }}
+                              className="w-16 bg-[#0e0f11] border border-[#222428] text-white text-xs font-mono font-bold rounded-lg px-2 py-1 text-center"
+                            />
+                          </div>
                         </div>
                       )}
 
@@ -3050,119 +3574,485 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
               {/* MAIN MODE DETAILS & INPUTS */}
               {streakMode === 'pattern' && (
                 <div className="space-y-2.5 p-3 bg-[#17181c] border border-[#222428] rounded-xl">
-                  {contractType === 'over_under' && (
-                    <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-[#222428]">
-                      <button
-                        type="button"
-                        onClick={() => setOuPatternSelection('over1')}
-                        className={cn(
-                          'py-1.5 rounded-lg text-[10px] font-black uppercase border cursor-pointer',
-                          ouPatternSelection === 'over1'
-                            ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400'
-                            : 'bg-[#0e0f11] border-[#222428] text-slate-400'
-                        )}
-                      >
-                        Over 1
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setOuPatternSelection('under8')}
-                        className={cn(
-                          'py-1.5 rounded-lg text-[10px] font-black uppercase border cursor-pointer',
-                          ouPatternSelection === 'under8'
-                            ? 'bg-rose-500/20 border-rose-500 text-rose-400'
-                            : 'bg-[#0e0f11] border-[#222428] text-slate-400'
-                        )}
-                      >
-                        Under 8
-                      </button>
+                  {/* OVER / UNDER CONSECUTIVE SWITCH */}
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#222428]">
+                    <div>
+                      <span className="block text-[10px] font-black uppercase tracking-wider text-white">
+                        Over / Under Pattern Switch
+                      </span>
+                      <span className="block text-[8.5px] text-slate-400">
+                        Wait for opposing streak then trade Over or Under
+                      </span>
                     </div>
-                  )}
-
-                  <div>
-                    <label className="block text-[10px] font-black uppercase tracking-[0.15em] text-slate-400 mb-1">
-                      Consecutive Patterns
-                    </label>
-                    <input
-                      type="text"
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={patternOuSwitchEnabled}
+                      aria-label="Over / Under Pattern Switch"
                       disabled={isRunning}
-                      value={customPattern}
-                      onChange={(e) =>
-                        setCustomPattern(e.target.value.replace(/[^0-9,=]/g, ''))
-                      }
-                      placeholder="e.g. 23=2,44=4 or 686"
-                      maxLength={40}
-                      className="w-full bg-[#0e0f11] border border-[#222428] text-white text-xs font-mono font-bold rounded-lg px-3 py-2 outline-none focus:border-[#ff444f]"
-                    />
+                      onClick={() => setPatternOuSwitchEnabled(!patternOuSwitchEnabled)}
+                      className={cn(
+                        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200',
+                        patternOuSwitchEnabled ? 'bg-[#00a79e]' : 'bg-[#222428]',
+                        isRunning && 'opacity-50 cursor-not-allowed'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition',
+                          patternOuSwitchEnabled ? 'translate-x-4' : 'translate-x-0'
+                        )}
+                      />
+                    </button>
                   </div>
 
-                  {!['dual_ou', 'digitover', 'digitunder'].includes(contractType) && (
-                    <div className="space-y-2 pt-1 text-[10px]">
-                      <label className="flex items-center justify-between text-slate-200 font-bold cursor-pointer">
-                        <span>Pattern Auto-Switch / Smart Diff</span>
-                        <input
-                          type="checkbox"
-                          checked={patternSmartMode}
-                          onChange={(e) => setPatternSmartMode(e.target.checked)}
-                          className="accent-[#ff444f]"
-                        />
-                      </label>
-                      {patternSmartMode && (
-                        <div className="flex items-center justify-between bg-[#0e0f11] p-1.5 rounded border border-[#222428] font-mono text-[10px]">
-                          <span className="text-emerald-400">Pattern: {customPattern}</span>
-                          <span className="text-amber-400">
-                            Differ: {patternSmartDigit ?? 'Auto'}
+                  {patternOuSwitchEnabled ? (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isRunning}
+                          onClick={() => {
+                            const nextD =
+                              patternOuDigit === 8 || patternOuDigit > 8
+                                ? 1
+                                : Math.max(0, Math.min(8, patternOuDigit));
+                            setPatternOuDirection('over');
+                            setPatternOuDigit(nextD);
+                            if (contractType === 'over_under') setOuPatternSelection('over1');
+                          }}
+                          className={cn(
+                            'py-1.5 rounded-lg text-[10px] font-black uppercase border cursor-pointer transition-all',
+                            patternOuDirection === 'over'
+                              ? 'bg-[#00a79e]/20 border-[#00a79e] text-[#00a79e]'
+                              : 'bg-[#0e0f11] border-[#222428] text-slate-400 hover:text-white'
+                          )}
+                        >
+                          OVER
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isRunning}
+                          onClick={() => {
+                            const nextD =
+                              patternOuDigit === 1 || patternOuDigit < 1
+                                ? 8
+                                : Math.max(1, Math.min(9, patternOuDigit));
+                            setPatternOuDirection('under');
+                            setPatternOuDigit(nextD);
+                            if (contractType === 'over_under') setOuPatternSelection('under8');
+                          }}
+                          className={cn(
+                            'py-1.5 rounded-lg text-[10px] font-black uppercase border cursor-pointer transition-all',
+                            patternOuDirection === 'under'
+                              ? 'bg-[#ff444f]/20 border-[#ff444f] text-[#ff444f]'
+                              : 'bg-[#0e0f11] border-[#222428] text-slate-400 hover:text-white'
+                          )}
+                        >
+                          UNDER
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[9.5px] font-black uppercase text-slate-400">
+                          <span>
+                            {patternOuDirection === 'over' ? 'Over Barrier' : 'Under Barrier'}
+                          </span>
+                          <span
+                            className={
+                              patternOuDirection === 'over' ? 'text-[#00a79e]' : 'text-[#ff444f]'
+                            }
+                          >
+                            {patternOuDirection === 'over'
+                              ? `Over ${Math.max(0, Math.min(8, patternOuDigit))}`
+                              : `Under ${Math.max(1, Math.min(9, patternOuDigit))}`}
                           </span>
                         </div>
-                      )}
-                      <label className="flex items-center justify-between text-slate-200 font-bold cursor-pointer">
-                        <span>Pattern Rotational / Circular</span>
-                        <input
-                          type="checkbox"
-                          checked={patternRotationalMode}
-                          onChange={(e) => setPatternRotationalMode(e.target.checked)}
-                          className="accent-[#ff444f]"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between text-slate-200 font-bold cursor-pointer">
-                        <span>Pattern Recovery Safeguard</span>
-                        <input
-                          type="checkbox"
-                          checked={patternRecoveryMode}
-                          onChange={(e) => setPatternRecoveryMode(e.target.checked)}
-                          className="accent-[#ff444f]"
-                        />
-                      </label>
-                    </div>
-                  )}
+                        <div className="grid grid-cols-9 gap-1">
+                          {(patternOuDirection === 'over'
+                            ? [0, 1, 2, 3, 4, 5, 6, 7, 8]
+                            : [1, 2, 3, 4, 5, 6, 7, 8, 9]
+                          ).map((d) => {
+                            const activeB =
+                              patternOuDirection === 'over'
+                                ? Math.max(0, Math.min(8, patternOuDigit))
+                                : Math.max(1, Math.min(9, patternOuDigit));
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                disabled={isRunning}
+                                onClick={() => setPatternOuDigit(d)}
+                                className={cn(
+                                  'h-7 rounded-md font-mono font-black text-xs border transition-all cursor-pointer',
+                                  activeB === d
+                                    ? patternOuDirection === 'over'
+                                      ? 'bg-[#00a79e] border-[#00a79e] text-black'
+                                      : 'bg-[#ff444f] border-[#ff444f] text-white'
+                                    : 'bg-[#0e0f11] border-[#222428] text-slate-300 hover:text-white'
+                                )}
+                              >
+                                {d}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
 
-                  {patternRecoveryMode && consecLosses > 0 && lostPatternsState.length > 0 && (
-                    <div className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-[9.5px] text-amber-300">
-                      Ignoring lost pattern(s): <strong>{lostPatternsState.join(', ')}</strong>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="autobot-pattern-ou-consec"
+                            className="text-[10px] font-black uppercase tracking-wider text-slate-400"
+                          >
+                            Consecutive Digits
+                          </label>
+                          <input
+                            id="autobot-pattern-ou-consec"
+                            type="number"
+                            min={1}
+                            max={20}
+                            disabled={isRunning}
+                            value={patternOuConsecutive > 0 ? patternOuConsecutive : ''}
+                            onChange={(e) => {
+                              if (e.target.value === '') {
+                                setPatternOuConsecutive(0);
+                                setStreakThreshold(0);
+                                return;
+                              }
+                              const v = Math.max(
+                                1,
+                                Math.min(20, parseInt(e.target.value, 10) || 1)
+                              );
+                              setPatternOuConsecutive(v);
+                              setStreakThreshold(v);
+                            }}
+                            onBlur={() => {
+                              if (!patternOuConsecutive || patternOuConsecutive < 1) {
+                                setPatternOuConsecutive(5);
+                                setStreakThreshold(5);
+                              }
+                            }}
+                            className="w-20 bg-[#0e0f11] border border-[#222428] text-white text-xs font-mono font-bold rounded-lg px-2.5 py-1.5 text-center outline-none focus:border-[#00a79e]"
+                          />
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {[3, 5, 7, 10].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              disabled={isRunning}
+                              onClick={() => {
+                                setPatternOuConsecutive(preset);
+                                setStreakThreshold(preset);
+                              }}
+                              className={cn(
+                                'py-1 rounded border text-[10px] font-mono font-bold cursor-pointer',
+                                patternOuConsecutive === preset
+                                  ? 'bg-[#00a79e]/20 border-[#00a79e] text-[#00a79e]'
+                                  : 'bg-[#0e0f11] border-[#222428] text-slate-400 hover:text-white'
+                              )}
+                            >
+                              {preset}x
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {(() => {
+                        const b =
+                          patternOuDirection === 'over'
+                            ? Math.max(0, Math.min(8, patternOuDigit))
+                            : Math.max(1, Math.min(9, patternOuDigit));
+                        const oppList =
+                          patternOuDirection === 'over'
+                            ? Array.from({ length: b + 1 }, (_, i) => i).join(', ')
+                            : Array.from({ length: 10 - b }, (_, i) => b + i).join(', ');
+                        return (
+                          <div className="rounded-lg bg-[#0e0f11] border border-[#222428] px-2.5 py-2 text-[10px] font-mono text-slate-300 leading-relaxed">
+                            {patternOuDirection === 'over' ? (
+                              <>
+                                Trades <strong className="text-[#00a79e]">DIGIT OVER {b}</strong>{' '}
+                                after <strong className="text-white">{patternOuConsecutive}</strong>{' '}
+                                consecutive digits ≤ {b} ({oppList}).
+                              </>
+                            ) : (
+                              <>
+                                Trades <strong className="text-[#ff444f]">DIGIT UNDER {b}</strong>{' '}
+                                after <strong className="text-white">{patternOuConsecutive}</strong>{' '}
+                                consecutive digits ≥ {b} ({oppList}).
+                              </>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
+                  ) : (
+                    <>
+                      {contractType === 'over_under' && (
+                        <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-[#222428]">
+                          <button
+                            type="button"
+                            onClick={() => setOuPatternSelection('over1')}
+                            className={cn(
+                              'py-1.5 rounded-lg text-[10px] font-black uppercase border cursor-pointer',
+                              ouPatternSelection === 'over1'
+                                ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400'
+                                : 'bg-[#0e0f11] border-[#222428] text-slate-400'
+                            )}
+                          >
+                            Over 1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setOuPatternSelection('under8')}
+                            className={cn(
+                              'py-1.5 rounded-lg text-[10px] font-black uppercase border cursor-pointer',
+                              ouPatternSelection === 'under8'
+                                ? 'bg-rose-500/20 border-rose-500 text-rose-400'
+                                : 'bg-[#0e0f11] border-[#222428] text-slate-400'
+                            )}
+                          >
+                            Under 8
+                          </button>
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-[10px] font-black uppercase tracking-[0.15em] text-slate-400 mb-1">
+                          Consecutive Patterns
+                        </label>
+                        <input
+                          type="text"
+                          disabled={isRunning}
+                          value={customPattern}
+                          onChange={(e) =>
+                            setCustomPattern(e.target.value.replace(/[^0-9,=]/g, ''))
+                          }
+                          placeholder="e.g. 23=2,44=4 or 686"
+                          maxLength={40}
+                          className="w-full bg-[#0e0f11] border border-[#222428] text-white text-xs font-mono font-bold rounded-lg px-3 py-2 outline-none focus:border-[#ff444f]"
+                        />
+                      </div>
+
+                      {!['dual_ou', 'digitover', 'digitunder'].includes(contractType) && (
+                        <div className="space-y-2 pt-1 text-[10px]">
+                          <label className="flex items-center justify-between text-slate-200 font-bold cursor-pointer">
+                            <span>Pattern Auto-Switch / Smart Diff</span>
+                            <input
+                              type="checkbox"
+                              checked={patternSmartMode}
+                              onChange={(e) => setPatternSmartMode(e.target.checked)}
+                              className="accent-[#ff444f]"
+                            />
+                          </label>
+                          {patternSmartMode && (
+                            <div className="flex items-center justify-between bg-[#0e0f11] p-1.5 rounded border border-[#222428] font-mono text-[10px]">
+                              <span className="text-emerald-400">Pattern: {customPattern}</span>
+                              <span className="text-amber-400">
+                                Differ: {patternSmartDigit ?? 'Auto'}
+                              </span>
+                            </div>
+                          )}
+                          <label className="flex items-center justify-between text-slate-200 font-bold cursor-pointer">
+                            <span>Pattern Rotational / Circular</span>
+                            <input
+                              type="checkbox"
+                              checked={patternRotationalMode}
+                              onChange={(e) => setPatternRotationalMode(e.target.checked)}
+                              className="accent-[#ff444f]"
+                            />
+                          </label>
+                          <label className="flex items-center justify-between text-slate-200 font-bold cursor-pointer">
+                            <span>Pattern Recovery Safeguard</span>
+                            <input
+                              type="checkbox"
+                              checked={patternRecoveryMode}
+                              onChange={(e) => setPatternRecoveryMode(e.target.checked)}
+                              className="accent-[#ff444f]"
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      {patternRecoveryMode && consecLosses > 0 && lostPatternsState.length > 0 && (
+                        <div className="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-[9.5px] text-amber-300">
+                          Ignoring lost pattern(s): <strong>{lostPatternsState.join(', ')}</strong>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
 
               {streakMode === 'consecutive' && (
                 <div className="space-y-2.5 p-3 bg-[#17181c] border border-[#222428] rounded-xl">
-                  <div className="space-y-1">
-                    <label className="block text-[10px] font-black uppercase tracking-[0.15em] text-slate-400">
-                      Consecutive Threshold
-                    </label>
-                    <select
-                      value={streakThreshold}
-                      disabled={isRunning}
-                      onChange={(e) => setStreakThreshold(parseInt(e.target.value, 10))}
-                      className="w-full bg-[#0e0f11] border border-[#222428] text-white text-xs font-bold rounded-lg px-3 py-2 outline-none"
-                    >
-                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
-                        <option key={num} value={num}>
-                          {num} Consecutive Exact
-                        </option>
+                  {contractType === 'over_under' && (
+                    <div className="space-y-2 pb-2 border-b border-[#222428]">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isRunning}
+                          onClick={() => {
+                            const nextD =
+                              patternOuDigit === 8 || patternOuDigit > 8
+                                ? 1
+                                : Math.max(0, Math.min(8, patternOuDigit));
+                            setPatternOuSwitchEnabled(true);
+                            setPatternOuDirection('over');
+                            setPatternOuDigit(nextD);
+                            setOuPatternSelection('over1');
+                          }}
+                          className={cn(
+                            'py-1.5 rounded-lg text-[10px] font-black uppercase border cursor-pointer',
+                            patternOuDirection === 'over'
+                              ? 'bg-[#00a79e]/20 border-[#00a79e] text-[#00a79e]'
+                              : 'bg-[#0e0f11] border-[#222428] text-slate-400'
+                          )}
+                        >
+                          OVER
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isRunning}
+                          onClick={() => {
+                            const nextD =
+                              patternOuDigit === 1 || patternOuDigit < 1
+                                ? 8
+                                : Math.max(1, Math.min(9, patternOuDigit));
+                            setPatternOuSwitchEnabled(true);
+                            setPatternOuDirection('under');
+                            setPatternOuDigit(nextD);
+                            setOuPatternSelection('under8');
+                          }}
+                          className={cn(
+                            'py-1.5 rounded-lg text-[10px] font-black uppercase border cursor-pointer',
+                            patternOuDirection === 'under'
+                              ? 'bg-[#ff444f]/20 border-[#ff444f] text-[#ff444f]'
+                              : 'bg-[#0e0f11] border-[#222428] text-slate-400'
+                          )}
+                        >
+                          UNDER
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-9 gap-1">
+                        {(patternOuDirection === 'over'
+                          ? [0, 1, 2, 3, 4, 5, 6, 7, 8]
+                          : [1, 2, 3, 4, 5, 6, 7, 8, 9]
+                        ).map((d) => {
+                          const activeB =
+                            patternOuDirection === 'over'
+                              ? Math.max(0, Math.min(8, patternOuDigit))
+                              : Math.max(1, Math.min(9, patternOuDigit));
+                          return (
+                            <button
+                              key={d}
+                              type="button"
+                              disabled={isRunning}
+                              onClick={() => {
+                                setPatternOuSwitchEnabled(true);
+                                setPatternOuDigit(d);
+                              }}
+                              className={cn(
+                                'h-6 rounded font-mono font-black text-[10px] border cursor-pointer',
+                                activeB === d
+                                  ? patternOuDirection === 'over'
+                                    ? 'bg-[#00a79e] border-[#00a79e] text-black'
+                                    : 'bg-[#ff444f] border-[#ff444f] text-white'
+                                  : 'bg-[#0e0f11] border-[#222428] text-slate-300'
+                              )}
+                            >
+                              {d}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="autobot-consecutive-threshold-input"
+                        className="block text-[10px] font-black uppercase tracking-[0.15em] text-slate-400"
+                      >
+                        Consecutive Threshold
+                      </label>
+                      <input
+                        id="autobot-consecutive-threshold-input"
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={streakThreshold > 0 ? streakThreshold : ''}
+                        disabled={isRunning}
+                        onChange={(e) => {
+                          if (e.target.value === '') {
+                            setStreakThreshold(0);
+                            setPatternOuConsecutive(0);
+                            return;
+                          }
+                          const v = Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1));
+                          setStreakThreshold(v);
+                          setPatternOuConsecutive(v);
+                        }}
+                        onBlur={() => {
+                          if (!streakThreshold || streakThreshold < 1) {
+                            setStreakThreshold(5);
+                            setPatternOuConsecutive(5);
+                          }
+                        }}
+                        className="w-20 bg-[#0e0f11] border border-[#222428] text-white text-xs font-mono font-bold rounded-lg px-2.5 py-1.5 text-center outline-none focus:border-[#ff444f]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {[3, 5, 7, 10].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          disabled={isRunning}
+                          onClick={() => {
+                            setStreakThreshold(preset);
+                            setPatternOuConsecutive(preset);
+                          }}
+                          className={cn(
+                            'py-1 rounded border text-[10px] font-mono font-bold cursor-pointer',
+                            streakThreshold === preset
+                              ? 'bg-[#ff444f]/20 border-[#ff444f] text-[#ff444f]'
+                              : 'bg-[#0e0f11] border-[#222428] text-slate-400 hover:text-white'
+                          )}
+                        >
+                          {preset}x
+                        </button>
                       ))}
-                    </select>
+                    </div>
                   </div>
+
+                  {['digitover', 'digitunder', 'over_under'].includes(contractType) && (() => {
+                    const isUnder =
+                      contractType === 'digitunder' ||
+                      (contractType === 'over_under' && patternOuDirection === 'under');
+                    const b =
+                      contractType === 'digitover'
+                        ? activeOverDigit
+                        : contractType === 'digitunder'
+                        ? activeUnderDigit
+                        : isUnder
+                        ? Math.max(1, Math.min(9, patternOuDigit))
+                        : Math.max(0, Math.min(8, patternOuDigit));
+                    const oppList = isUnder
+                      ? Array.from({ length: 10 - b }, (_, i) => b + i).join(', ')
+                      : Array.from({ length: b + 1 }, (_, i) => i).join(', ');
+                    return (
+                      <div className="rounded-lg bg-[#0e0f11] border border-[#222428] px-2.5 py-1.5 text-[9.5px] font-mono text-slate-300 leading-relaxed">
+                        Counts consecutive opposing digits{' '}
+                        <strong className="text-white">
+                          {isUnder ? `≥ ${b}` : `≤ ${b}`} ({oppList})
+                        </strong>{' '}
+                        for <strong className="text-[#00a79e]">{streakThreshold}</strong> ticks before trading{' '}
+                        <strong>{isUnder ? `UNDER ${b}` : `OVER ${b}`}</strong>.
+                      </div>
+                    );
+                  })()}
 
                   <div className="pt-2 border-t border-[#222428] space-y-2">
                     <div className="flex items-center justify-between">
@@ -3737,7 +4627,7 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between bg-[#17181c] border border-[#222428] rounded-xl p-2.5">
+            <div className="flex items-center justify-between bg-[#17181c] border border-[#222428] rounded-xl p-2.5 gap-2">
               <div>
                 <span className="block text-[10px] font-extrabold text-white uppercase">
                   Continues trading after a signal
@@ -3748,10 +4638,16 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
               </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={isContinuousTrading}
+                aria-label="Continues trading after a signal"
                 onClick={() => {
                   const next = !isContinuousTrading;
                   setIsContinuousTrading(next);
-                  if (next) setAlternateMarketRecovery(false);
+                  if (next) {
+                    setContinuousTradingOnLoss(false);
+                    setAlternateMarketRecovery(false);
+                  }
                 }}
                 className={cn(
                   'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
@@ -3767,7 +4663,98 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between bg-[#17181c] border border-[#222428] rounded-xl p-2.5">
+            <div className="flex items-center justify-between bg-[#17181c] border border-[#222428] rounded-xl p-2.5 gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="block text-[10px] font-extrabold text-white uppercase">
+                    Continues trading after a loss
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[8px] font-black px-1.5 py-0.5 rounded font-mono uppercase shrink-0',
+                      continuousTradingOnLoss
+                        ? 'bg-[#00a79e]/20 text-[#00a79e] border border-[#00a79e]/40'
+                        : 'bg-white/5 text-slate-500 border border-white/10'
+                    )}
+                  >
+                    {continuousTradingOnLoss ? 'ON' : 'OFF'}
+                  </span>
+                </div>
+                <span className="block text-[8px] text-slate-500 leading-tight mt-0.5">
+                  Keep trading on loss until win, then resume strategy scan across markets
+                </span>
+              </div>
+              <button
+                id="autobot-continuous-after-loss-switch"
+                type="button"
+                role="switch"
+                aria-checked={continuousTradingOnLoss}
+                aria-label="Continues trading after a loss"
+                onClick={() => {
+                  const next = !continuousTradingOnLoss;
+                  setContinuousTradingOnLoss(next);
+                  if (next) {
+                    setIsContinuousTrading(false);
+                    setAlternateMarketRecovery(false);
+                  }
+                }}
+                className={cn(
+                  'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
+                  continuousTradingOnLoss ? 'bg-[#00a79e]' : 'bg-[#222428]'
+                )}
+              >
+                <span
+                  className={cn(
+                    'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition',
+                    continuousTradingOnLoss ? 'translate-x-4' : 'translate-x-0'
+                  )}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between bg-[#17181c] border border-[#222428] rounded-xl p-2.5 gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="block text-[10px] font-extrabold text-white uppercase">
+                    Recover on last lost digit
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[8px] font-black px-1.5 py-0.5 rounded font-mono uppercase shrink-0',
+                      recoverOnLastLostDigit
+                        ? 'bg-[#00a79e]/20 text-[#00a79e] border border-[#00a79e]/40'
+                        : 'bg-white/5 text-slate-500 border border-white/10'
+                    )}
+                  >
+                    {recoverOnLastLostDigit ? 'ON' : 'OFF'}
+                  </span>
+                </div>
+                <span className="block text-[8px] text-slate-500 leading-tight mt-0.5">
+                  Lock onto the last lost Differ/Match digit until recovered (OFF switches digits by strategy)
+                </span>
+              </div>
+              <button
+                id="autobot-recover-last-lost-digit-switch"
+                type="button"
+                role="switch"
+                aria-checked={recoverOnLastLostDigit}
+                aria-label="Recover on last lost digit"
+                onClick={() => setRecoverOnLastLostDigit((prev) => !prev)}
+                className={cn(
+                  'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
+                  recoverOnLastLostDigit ? 'bg-[#00a79e]' : 'bg-[#222428]'
+                )}
+              >
+                <span
+                  className={cn(
+                    'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition',
+                    recoverOnLastLostDigit ? 'translate-x-4' : 'translate-x-0'
+                  )}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between bg-[#17181c] border border-[#222428] rounded-xl p-2.5 gap-2">
               <div>
                 <span className="block text-[10px] font-extrabold text-white uppercase">
                   Alternate Market Recovery
@@ -3778,10 +4765,16 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
               </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={alternateMarketRecovery}
+                aria-label="Alternate Market Recovery"
                 onClick={() => {
                   const next = !alternateMarketRecovery;
                   setAlternateMarketRecovery(next);
-                  if (next) setIsContinuousTrading(false);
+                  if (next) {
+                    setIsContinuousTrading(false);
+                    setContinuousTradingOnLoss(false);
+                  }
                 }}
                 className={cn(
                   'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
@@ -4084,10 +5077,16 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
               </div>
               <button
                 type="button"
+                role="switch"
+                aria-checked={autoRestartAfterTp}
                 disabled={isRunning}
-                onClick={() => setAutoRestartAfterTp(!autoRestartAfterTp)}
+                onClick={() => {
+                  const next = !autoRestartAfterTp;
+                  setAutoRestartAfterTp(next);
+                  syncConfigNow({ autoRestartAfterTp: next });
+                }}
                 className={cn(
-                  'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
+                  'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
                   autoRestartAfterTp ? 'bg-emerald-500' : 'bg-zinc-700'
                 )}
               >
@@ -4117,9 +5116,11 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
                   min={1}
                   disabled={isRunning}
                   value={autoRestartMaxTp}
-                  onChange={(e) =>
-                    setAutoRestartMaxTp(Math.max(1, parseFloat(e.target.value) || 50))
-                  }
+                  onChange={(e) => {
+                    const val = Math.max(1, parseFloat(e.target.value) || 50);
+                    setAutoRestartMaxTp(val);
+                    syncConfigNow({ autoRestartMaxTp: val });
+                  }}
                   className="w-20 bg-[#12141f] border border-[#232638] rounded-lg px-2 py-1 text-xs font-mono text-emerald-300 font-bold"
                 />
                 {[20, 50, 100, 200].map((preset) => (
@@ -4127,7 +5128,10 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
                     key={preset}
                     type="button"
                     disabled={isRunning}
-                    onClick={() => setAutoRestartMaxTp(preset)}
+                    onClick={() => {
+                      setAutoRestartMaxTp(preset);
+                      syncConfigNow({ autoRestartMaxTp: preset });
+                    }}
                     className={cn(
                       'flex-1 py-1 rounded border text-[9px] font-mono font-bold cursor-pointer',
                       autoRestartMaxTp === preset
@@ -4211,7 +5215,7 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
           <AutoBotAlarmScheduler
             alarms={alarms}
             isAlarmSchedulerEnabled={isAlarmSchedulerEnabled}
-            setIsAlarmSchedulerEnabled={setIsAlarmSchedulerEnabled}
+            setIsAlarmSchedulerEnabled={handleSetAlarmSchedulerEnabled}
             newAlarmTime={newAlarmTime}
             setNewAlarmTime={setNewAlarmTime}
             newAlarmLabel={newAlarmLabel}
@@ -4353,6 +5357,17 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
                     : `Virtual (${consecutiveVirtualLosses}/${virtualLossThreshold})`}
                 </span>
               )}
+              {tradeOnEveryTick && contractType !== 'accumulator' && (
+                <span className="text-[9px] font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30 px-1.5 py-0.5 rounded font-bold normal-case">
+                  Every Tick (1t)
+                </span>
+              )}
+              {continuousLossLockedMarket && (
+                <span className="text-[9px] font-mono bg-[#00a79e]/15 text-[#00a79e] border border-[#00a79e]/30 px-1.5 py-0.5 rounded font-bold normal-case">
+                  Loss Recovery: {continuousLossLockedMarket}
+                  {continuousLossLockedDigit !== null ? ` · Digit ${continuousLossLockedDigit}` : ''}
+                </span>
+              )}
               {isAlarmSchedulerEnabled && alarms.filter((a) => a.enabled).length > 0 && (
                 <span className="text-[9px] font-mono bg-[#ff444f]/10 text-[#ff444f] border border-[#ff444f]/25 px-1.5 py-0.5 rounded font-bold normal-case">
                   {alarms.filter((a) => a.enabled).length} Alarms
@@ -4459,6 +5474,14 @@ export const AutoBotPage: React.FC<AutoBotPageProps> = ({
                 streakThreshold={streakThreshold}
                 targetDigit={targetDigit}
                 customPattern={customPattern}
+                patternOuSwitchEnabled={patternOuSwitchEnabled}
+                patternOuDirection={patternOuDirection}
+                patternOuDigit={
+                  patternOuDirection === 'under'
+                    ? Math.max(1, Math.min(9, patternOuDigit))
+                    : Math.max(0, Math.min(8, patternOuDigit))
+                }
+                patternOuConsecutive={patternOuConsecutive}
                 percentageThreshold={percentageThreshold}
                 isExactPercentage={isExactPercentage}
                 priceDigitsInput={priceDigitsInput}

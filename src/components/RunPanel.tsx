@@ -23,6 +23,9 @@ import {
   SessionStats,
   TradeRecord,
 } from '../types';
+import { resolveDualHlBarriers } from '../lib/dualHlBarriers';
+import { formatDualOuShortLabel } from '../lib/dualOuPredictions';
+import { getInitialStakeForSettings, normalizeFixedMartStakes } from '../lib/fixedMartingale';
 import { ContractIcon, MarketLogo } from './ContractIcons';
 
 export type RunPanelTab = 'summary' | 'transactions' | 'journal';
@@ -33,6 +36,7 @@ interface RunPanelProps {
   session: SessionStats;
   settings: BotSettings;
   activeTrade: ActiveTrade | null;
+  activeTrades?: ActiveTrade[];
   trades: TradeRecord[];
   logs: LogEntry[];
   currency: string;
@@ -107,6 +111,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
   session,
   settings,
   activeTrade,
+  activeTrades,
   trades,
   logs,
   currency,
@@ -131,6 +136,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
 
   const prevStatusRef = useRef<SessionStats['status']>(session.status);
   const prevTopTradeIdRef = useRef<string | null>(trades[0]?.id ?? null);
+  const prevTickIdRef = useRef<string | undefined>(session.lastTickId);
   const knownRowIdsRef = useRef<Set<string> | null>(null);
   const slideAnimatedIdsRef = useRef<Set<string>>(new Set());
 
@@ -141,19 +147,27 @@ export const RunPanel: React.FC<RunPanelProps> = ({
     isRunning || (trades.length === 0 && logs.length === 0 && session.realTrades === 0);
   const stageStep = getStageProgress(session.contractStage);
 
+  const openTradesList = useMemo(() => {
+    if (activeTrades && activeTrades.length > 0) return activeTrades;
+    return activeTrade ? [activeTrade] : [];
+  }, [activeTrades, activeTrade]);
+
   const displayRows = useMemo(() => {
     type DisplayRow =
       | { kind: 'active'; id: string; trade: ActiveTrade }
       | { kind: 'settled'; id: string; trade: TradeRecord };
     const list: DisplayRow[] = [];
-    if (activeTrade && !trades.some((t) => t.id === activeTrade.id)) {
-      list.push({ kind: 'active', id: activeTrade.id, trade: activeTrade });
+    const settledIds = new Set(trades.map((t) => t.id));
+    for (const item of openTradesList) {
+      if (!settledIds.has(item.id)) {
+        list.push({ kind: 'active', id: item.id, trade: item });
+      }
     }
     for (const t of trades.slice(0, 50)) {
       list.push({ kind: 'settled', id: t.id, trade: t });
     }
     return list;
-  }, [activeTrade, trades]);
+  }, [openTradesList, trades]);
 
   if (knownRowIdsRef.current === null) {
     const initial = new Set<string>();
@@ -177,7 +191,21 @@ export const RunPanel: React.FC<RunPanelProps> = ({
     }
   }, [displayRows]);
 
-  // Flash Won / Lost briefly when a new trade settles
+  // Flash Won / Lost briefly when a new trade settles OR an Every-Tick signal lands
+  useEffect(() => {
+    if (session.everyTick && session.lastTickId && session.lastTickId !== prevTickIdRef.current) {
+      prevTickIdRef.current = session.lastTickId;
+      if (session.lastTickWon !== undefined) {
+        setResultFlash(session.lastTickWon ? 'won' : 'lost');
+        const timer = setTimeout(() => setResultFlash(null), 950);
+        return () => clearTimeout(timer);
+      }
+    }
+    if (!session.lastTickId) {
+      prevTickIdRef.current = undefined;
+    }
+  }, [session.everyTick, session.lastTickId, session.lastTickWon]);
+
   useEffect(() => {
     const top = trades[0];
     if (top && top.id !== prevTopTradeIdRef.current) {
@@ -208,11 +236,11 @@ export const RunPanel: React.FC<RunPanelProps> = ({
       autoResetOnStop &&
       (prev === 'running' || prev === 'stopping') &&
       session.status === 'idle' &&
-      (trades.length > 0 || session.realTrades > 0)
+      (trades.length > 0 || session.realTrades > 0 || session.virtualTrades > 0)
     ) {
       onResetStats().catch(() => {});
     }
-  }, [session.status, autoResetOnStop, trades.length, session.realTrades, onResetStats]);
+  }, [session.status, autoResetOnStop, trades.length, session.realTrades, session.virtualTrades, onResetStats]);
 
   const filteredLogs = useMemo(() => {
     if (journalFilter === 'all') return logs;
@@ -250,8 +278,12 @@ export const RunPanel: React.FC<RunPanelProps> = ({
     };
   }, [session, trades]);
 
+  const activeMarketSymbol =
+    session.status === 'running' && session.activeMarket
+      ? session.activeMarket
+      : settings.market;
   const activeMarketLabel =
-    MARKETS.find((m) => m.symbol === settings.market)?.label ?? settings.market;
+    MARKETS.find((m) => m.symbol === activeMarketSymbol)?.label ?? activeMarketSymbol;
 
   const handleDownloadTransactions = () => {
     if (trades.length === 0) return;
@@ -358,12 +390,61 @@ export const RunPanel: React.FC<RunPanelProps> = ({
     );
   };
 
+  const activeTargetSummary = (() => {
+    const t = session.activeType ?? settings.types[0];
+    if (!t) return '';
+    if (t === 'Differs' || t === 'Match' || t === 'Over' || t === 'Under') {
+      const d = session.inRecovery ? settings.recoveryDigits?.[t] : settings.digits[t];
+      return d !== null && d !== undefined ? `${t} ${d}` : `${t} (Rnd)`;
+    }
+    if (t === 'Accumulator') {
+      const g = session.inRecovery ? (settings.recoveryGrowth ?? settings.growth) : settings.growth;
+      return `${t} ${Math.round(g * 100)}%`;
+    }
+    if (t === 'Dual H/L') {
+      const resolved = resolveDualHlBarriers({
+        market: session.activeMarket || settings.market,
+        barrier5050: session.inRecovery
+          ? settings.recoveryDualHlBarrier5050
+          : settings.dualHlBarrier5050,
+        autoPercent: session.inRecovery
+          ? settings.recoveryDualHlAutoPercent
+          : settings.dualHlAutoPercent,
+        targetPercent: session.inRecovery
+          ? settings.recoveryDualHlTargetPercent
+          : settings.dualHlTargetPercent,
+        manualBarriers: session.inRecovery
+          ? settings.recoveryBarriers ?? settings.barriers
+          : settings.barriers,
+      });
+      return `Dual H${resolved.Higher}/L${resolved.Lower}`;
+    }
+    if (t === 'Dual O5/U4') {
+      return formatDualOuShortLabel(
+        session.inRecovery
+          ? settings.recoveryDualOuPredictions ?? settings.dualOuPredictions
+          : settings.dualOuPredictions
+      );
+    }
+    return t;
+  })();
+
   const renderStageProgress = (desktopBoxed = false) => {
+    const tickTag =
+      session.everyTick && session.lastTickReason
+        ? ` · ${session.lastTickReason}`
+        : '';
     const labelText =
       resultFlash === 'won'
-        ? 'Won'
+        ? `Won${tickTag}`
         : resultFlash === 'lost'
-        ? 'Lost'
+        ? `Lost${tickTag}`
+        : session.everyTick && session.status === 'running'
+        ? hasVirtualToken && settings.virtual && !session.inRealPhase
+          ? `Every Tick · V(${session.virtualLossesStreak}/${session.vneed}L) · ${activeTargetSummary}`
+          : `Every Tick · ${activeTargetSummary}${openTradesList.length > 0 ? ` (${openTradesList.length})` : ''}`
+        : session.status === 'idle' && activeTargetSummary
+        ? `Ready · ${activeTargetSummary}`
         : STAGE_LABEL[session.contractStage];
 
     const flashBg =
@@ -507,7 +588,62 @@ export const RunPanel: React.FC<RunPanelProps> = ({
                   className="w-5 h-5"
                 />
                 <span className="text-xs font-semibold text-white">
-                  {session.activeType ?? settings.types.join(' > ')}
+                  {(() => {
+                    const activeT = session.activeType ?? settings.types[0];
+                    if (
+                      activeT === 'Differs' ||
+                      activeT === 'Match' ||
+                      activeT === 'Over' ||
+                      activeT === 'Under'
+                    ) {
+                      const d = session.inRecovery
+                        ? settings.recoveryDigits?.[activeT]
+                        : settings.digits[activeT];
+                      return d !== null && d !== undefined
+                        ? `${activeT} ${d}`
+                        : `${activeT} (Random)`;
+                    }
+                    if (activeT === 'Accumulator') {
+                      const g = session.inRecovery
+                        ? (settings.recoveryGrowth ?? settings.growth)
+                        : settings.growth;
+                      return `${activeT} ${Math.round(g * 100)}%`;
+                    }
+                    if (activeT === 'Dual H/L') {
+                      const resolved = resolveDualHlBarriers({
+                        market: session.activeMarket || settings.market,
+                        barrier5050: session.inRecovery
+                          ? settings.recoveryDualHlBarrier5050
+                          : settings.dualHlBarrier5050,
+                        autoPercent: session.inRecovery
+                          ? settings.recoveryDualHlAutoPercent
+                          : settings.dualHlAutoPercent,
+                        targetPercent: session.inRecovery
+                          ? settings.recoveryDualHlTargetPercent
+                          : settings.dualHlTargetPercent,
+                        manualBarriers: session.inRecovery
+                          ? settings.recoveryBarriers ?? settings.barriers
+                          : settings.barriers,
+                      });
+                      return `Dual H${resolved.Higher}/L${resolved.Lower}`;
+                    }
+                    if (activeT === 'Dual O5/U4') {
+                      return formatDualOuShortLabel(
+                        session.inRecovery
+                          ? settings.recoveryDualOuPredictions ?? settings.dualOuPredictions
+                          : settings.dualOuPredictions
+                      );
+                    }
+                    if (
+                      activeT === 'Dual Rise/Fall' ||
+                      activeT === 'Dual O4/U5' ||
+                      activeT === 'Dual Even/Odd' ||
+                      activeT === 'Dual Only Ups/Downs'
+                    ) {
+                      return activeT.replace('Dual ', 'Dual Sync · ');
+                    }
+                    return session.activeType ?? settings.types.join(' > ');
+                  })()}
                 </span>
               </div>
             </div>
@@ -515,17 +651,60 @@ export const RunPanel: React.FC<RunPanelProps> = ({
             <div className="flex items-center justify-between border-t border-[#1F2937] pt-2.5 text-xs">
               <span className="text-slate-400">Execution Mode</span>
               <span className="font-mono font-medium text-slate-200">
-                {settings.exec === 'fast' ? 'FAST' : 'NORMAL'} ·{' '}
-                {settings.mode === 'hybrid' ? 'Hybrid' : 'Single'}
+                {settings.everyTick
+                  ? 'EVERY TICK (1t)'
+                  : settings.exec === 'fast'
+                  ? 'FAST'
+                  : 'NORMAL'}{' '}
+                ·{' '}
+                {settings.mode === 'dual_sync'
+                  ? 'Dual Sync'
+                  : settings.mode === 'hybrid'
+                  ? 'Hybrid'
+                  : 'Single'}
               </span>
             </div>
 
             <div className="flex items-center justify-between border-t border-[#1F2937] pt-2.5 text-xs">
               <span className="text-slate-400">Stake / Martingale</span>
-              <span className="font-mono font-medium text-white tabular-nums">
-                {(session.status === 'idle' ? settings.stake : session.currentStake).toFixed(2)}{' '}
-                {currency}
-                {settings.mart ? ` (x${settings.mult} · Step ${session.martingaleStep})` : ''}
+              <span className="font-mono font-medium text-white tabular-nums text-right">
+                {(() => {
+                  const baseIdleStake = getInitialStakeForSettings(settings);
+                  const minStake = settings.types.includes('Accumulator') ? 1 : 0.01;
+                  const fixedCount = normalizeFixedMartStakes(
+                    settings.fixedMartStakes,
+                    minStake
+                  ).length;
+                  if (settings.mode === 'dual_sync') {
+                    return (
+                      <>
+                        {(session.status === 'idle'
+                          ? baseIdleStake * 2
+                          : session.currentStake
+                        ).toFixed(2)}{' '}
+                        {currency}
+                        {session.dualSyncLegStakes && session.dualSyncLegSteps
+                          ? ` (${session.dualSyncLegStakes[0].toFixed(2)} M${session.dualSyncLegSteps[0]} / ${session.dualSyncLegStakes[1].toFixed(2)} M${session.dualSyncLegSteps[1]}${settings.fixedMart ? ' · Fixed' : ''})`
+                          : settings.fixedMart
+                          ? ` (Fixed · ${fixedCount} items)`
+                          : ` (x${settings.mult})`}
+                      </>
+                    );
+                  }
+                  return (
+                    <>
+                      {(session.status === 'idle' ? baseIdleStake : session.currentStake).toFixed(
+                        2
+                      )}{' '}
+                      {currency}
+                      {settings.fixedMart
+                        ? ` (Fixed · Step ${session.martingaleStep}/${fixedCount})`
+                        : settings.mart
+                        ? ` (x${settings.mult} · Step ${session.martingaleStep})`
+                        : ''}
+                    </>
+                  );
+                })()}
               </span>
             </div>
 
@@ -581,7 +760,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
             </button>
           </div>
 
-          {trades.length === 0 && !activeTrade ? (
+          {trades.length === 0 && openTradesList.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <PackageOpen className="h-11 w-11 text-slate-600 mb-3" strokeWidth={1.5} />
               <p className="text-xs font-semibold text-slate-200">
@@ -629,14 +808,29 @@ export const RunPanel: React.FC<RunPanelProps> = ({
                         <div className="runpanel-row-inner">
                           <div className="py-2.5 text-xs bg-[#141A24]/60">
                             <div className="grid grid-cols-12 items-center gap-1">
-                              <div className="col-span-4 flex items-center gap-2 min-w-0">
-                                <MarketLogo symbol={liveTrade.market} className="w-6 h-6 shrink-0" />
-                                <ContractIcon type={liveTrade.contractType} className="w-5 h-5 shrink-0" />
-                                {liveTrade.isVirtual && (
-                                  <span className="rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-400">
-                                    V
-                                  </span>
-                                )}
+                              <div className="col-span-4 min-w-0 space-y-1">
+                                <div className="flex items-center gap-1 min-w-0">
+                                  <MarketLogo symbol={liveTrade.market} className="w-5 h-5 shrink-0" />
+                                  <ContractIcon type={liveTrade.contractType} className="w-4 h-4 shrink-0" />
+                                  {liveTrade.isVirtual && (
+                                    <span className="rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-400">
+                                      V
+                                    </span>
+                                  )}
+                                  {liveTrade.everyTick && (
+                                    <span className="rounded bg-blue-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-blue-300">
+                                      1t
+                                    </span>
+                                  )}
+                                  {Boolean(liveTrade.martingaleStep && liveTrade.martingaleStep > 0) && (
+                                    <span className="rounded bg-purple-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-purple-300">
+                                      M{liveTrade.martingaleStep}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="truncate font-mono text-[10px] text-slate-400">
+                                  {liveTrade.label}
+                                </div>
                               </div>
 
                               <div className="col-span-4 space-y-1 font-mono text-[11px] tabular-nums">
@@ -673,20 +867,68 @@ export const RunPanel: React.FC<RunPanelProps> = ({
                                     {Number(liveTrade.profit) >= 0 ? '+' : ''}
                                     {Number(liveTrade.profit).toFixed(2)} {liveTrade.currency}
                                   </div>
+                                ) : liveTrade.tickOutcome ? (
+                                  <div
+                                    className={`text-[10px] font-semibold ${
+                                      liveTrade.tickOutcome === 'WIN'
+                                        ? 'text-[#00a79e]'
+                                        : 'text-[#ff444f]'
+                                    }`}
+                                  >
+                                    {liveTrade.tickReason || liveTrade.tickOutcome}
+                                  </div>
                                 ) : (
                                   <div className="flex justify-end">
                                     <span className="h-2.5 w-14 rounded bg-[#00a79e]/30 animate-pulse" />
                                   </div>
                                 )}
+                                {!liveTrade.isVirtual &&
+                                  liveTrade.isValidToSell &&
+                                  liveTrade.contractIds.some((id) => id && id !== 'PENDING') && (
+                                    <div className="flex justify-end pt-0.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const cid = liveTrade.contractIds.find(
+                                            (id) => id && id !== 'PENDING'
+                                          );
+                                          if (!cid) return;
+                                          fetch('/api/contract/sell', {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({ contractId: cid }),
+                                          }).catch(() => {});
+                                        }}
+                                        className="rounded border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/25"
+                                      >
+                                        Sell
+                                        {liveTrade.sellPrice !== undefined
+                                          ? ` (${liveTrade.sellPrice.toFixed(2)})`
+                                          : ''}
+                                      </button>
+                                    </div>
+                                  )}
                               </div>
                             </div>
 
-                            {viewDetail && (
+                            {(viewDetail || (liveTrade.everyTick && liveTrade.tickReason)) && (
                               <div className="mt-1.5 rounded bg-[#0B0F17] px-2.5 py-1.5 font-mono text-[10px] text-slate-400 flex flex-wrap justify-between gap-2">
                                 <span>
                                   {liveTrade.label} · ID: {liveTrade.contractIds.join(', ')}
                                 </span>
-                                <span>{liveTrade.ticks}t · Open</span>
+                                <span
+                                  className={
+                                    liveTrade.tickOutcome === 'WIN'
+                                      ? 'text-[#00a79e]'
+                                      : liveTrade.tickOutcome === 'LOSS'
+                                      ? 'text-[#ff444f]'
+                                      : undefined
+                                  }
+                                >
+                                  {liveTrade.tickReason
+                                    ? `${liveTrade.tickReason} · ${liveTrade.ticks}t`
+                                    : `${liveTrade.ticks}t · Open`}
+                                </span>
                               </div>
                             )}
                           </div>
@@ -704,14 +946,29 @@ export const RunPanel: React.FC<RunPanelProps> = ({
                       <div className="runpanel-row-inner">
                         <div className="py-2.5 text-xs">
                           <div className="grid grid-cols-12 items-center gap-1">
-                            <div className="col-span-4 flex items-center gap-2 min-w-0">
-                              <MarketLogo symbol={t.market} className="w-6 h-6 shrink-0" />
-                              <ContractIcon type={t.contractType} className="w-5 h-5 shrink-0" />
-                              {t.isVirtual && (
-                                <span className="rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-400">
-                                  V
-                                </span>
-                              )}
+                            <div className="col-span-4 min-w-0 space-y-1">
+                              <div className="flex items-center gap-1 min-w-0">
+                                <MarketLogo symbol={t.market} className="w-5 h-5 shrink-0" />
+                                <ContractIcon type={t.contractType} className="w-4 h-4 shrink-0" />
+                                {t.isVirtual && (
+                                  <span className="rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-400">
+                                    V
+                                  </span>
+                                )}
+                                {t.everyTick && (
+                                  <span className="rounded bg-blue-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-blue-300">
+                                    1t
+                                  </span>
+                                )}
+                                {t.martingaleStep > 0 && (
+                                  <span className="rounded bg-purple-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-purple-300">
+                                    M{t.martingaleStep}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate font-mono text-[10px] text-slate-400">
+                                {t.label}
+                              </div>
                             </div>
 
                             <div className="col-span-4 space-y-1 font-mono text-[11px] tabular-nums">
@@ -740,14 +997,21 @@ export const RunPanel: React.FC<RunPanelProps> = ({
                             </div>
                           </div>
 
-                          {viewDetail && (
+                          {(viewDetail || (t.legs && t.legs.length > 0)) && (
                             <div className="mt-1.5 rounded bg-[#0B0F17] px-2.5 py-1.5 font-mono text-[10px] text-slate-400 flex flex-wrap justify-between gap-2">
                               <span>
-                                {t.label} · {t.isVirtual ? 'VIRTUAL' : `#${t.seq}`} · ID:{' '}
-                                {t.contractIds.join(', ')}
+                                {t.legs && t.legs.length >= 2
+                                  ? `Legs: ${t.legs[0] >= 0 ? '+' : ''}${t.legs[0].toFixed(2)} / ${t.legs[1] >= 0 ? '+' : ''}${t.legs[1].toFixed(2)}${
+                                      t.legStakes
+                                        ? ` · Stakes ${t.legStakes[0].toFixed(2)}/${t.legStakes[1].toFixed(2)}`
+                                        : ''
+                                    }`
+                                  : `${t.label} · ${t.isVirtual ? 'VIRTUAL' : `#${t.seq}`} · ID: ${t.contractIds.join(', ')}`}
                               </span>
                               <span>
-                                {t.ticks}t · {formatGmtTimestamp(t.timestamp)}
+                                {viewDetail
+                                  ? `${t.tickReason ? `${t.tickReason} · ` : ''}${t.ticks}t · ${formatGmtTimestamp(t.timestamp)}`
+                                  : `${t.isVirtual ? 'VIRTUAL' : `#${t.seq}`} · ${t.ticks}t`}
                               </span>
                             </div>
                           )}
@@ -1083,14 +1347,41 @@ export const RunPanel: React.FC<RunPanelProps> = ({
                 <ChevronDown className="h-5 w-5" />
               </button>
 
-              <button
-                type="button"
-                disabled={clearDisabled}
-                onClick={() => setConfirmResetOpen(true)}
-                className="relative z-10 rounded border border-[#2A313D] bg-[#181E29] px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-[#1F2633] disabled:opacity-40"
-              >
-                Reset
-              </button>
+              <div className="relative z-10 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoResetOnStop}
+                  aria-label="Toggle auto reset on stop"
+                  onClick={() => setAutoResetOnStop(!autoResetOnStop)}
+                  className="flex items-center gap-1.5 rounded border border-[#2A313D] bg-[#181E29] px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-300 hover:bg-[#1F2633]"
+                >
+                  <span className={autoResetOnStop ? 'text-[#00a79e]' : 'text-slate-400'}>
+                    Auto Reset
+                  </span>
+                  <span
+                    className={`relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full border transition-colors ${
+                      autoResetOnStop
+                        ? 'border-[#00a79e] bg-[#00a79e]'
+                        : 'border-[#2A313D] bg-[#0B0F17]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-2 w-2 rounded-full bg-white transition-transform ${
+                        autoResetOnStop ? 'translate-x-3' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={clearDisabled}
+                  onClick={() => setConfirmResetOpen(true)}
+                  className="rounded border border-[#2A313D] bg-[#181E29] px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-[#1F2633] disabled:opacity-40"
+                >
+                  Reset
+                </button>
+              </div>
             </div>
 
             {/* Tabs */}

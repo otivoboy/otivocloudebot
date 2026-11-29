@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   BarChart3,
   DollarSign,
   Gauge,
@@ -198,12 +199,27 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
     Math.max(1, parseInt(localStorage.getItem('freq_bot_virtual_losses_target') || '1', 10) || 1)
   );
 
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const isFrequencyBotTrading = Boolean(cloudState?.running);
   const effectiveSessionProfit = cloudState?.sessionProfit ?? frequencyBotSessionProfit;
   const frequencyBotWins = cloudState?.wins ?? 0;
   const frequencyBotLosses = cloudState?.losses ?? 0;
   const frequencyBotVirtualWins = cloudState?.virtualWins ?? 0;
   const frequencyBotVirtualLosses = cloudState?.virtualLosses ?? 0;
+  const activeBotSymbol = cloudState?.symbol || symbol;
+  const activeBotStake = Number.isFinite(Number(cloudState?.currentStake))
+    ? Number(cloudState?.currentStake)
+    : frequencyBotStake;
+  const statusLog =
+    cloudState?.statusLog ||
+    (isFrequencyBotTrading
+      ? `Running on ${activeBotSymbol}...`
+      : !connected
+      ? 'Deriv API offline — connect API token to run bot.'
+      : 'Standby — configure criteria and press RUN.');
+  const errorMsg = localError || cloudState?.errorMsg || null;
 
   const lastCloudToastIdRef = useRef<number>(cloudState?.lastEvent?.id ?? 0);
   const lastCloudSymbolRef = useRef<string | null>(cloudState?.symbol ?? null);
@@ -349,59 +365,74 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
   ]);
 
   const stopFrequencyBot = async () => {
+    setLocalError(null);
+    setIsSubmitting(true);
     try {
       const res = await fetch('/api/cloud-bots/frequency/stop', { method: 'POST' });
       const data = await res.json();
       if (!res.ok) {
-        onNotify('error', data?.error || 'Failed to stop Frequency Bot.');
+        const msg = data?.error || 'Failed to stop Frequency Bot.';
+        setLocalError(msg);
+        onNotify('error', msg);
       } else {
         if (data?.cloudBots && onCloudBotsUpdate) onCloudBotsUpdate(data.cloudBots);
         onNotify('info', 'Digit Frequency Bot stopped.');
       }
     } catch (err: any) {
-      onNotify('error', err?.message || 'Failed to stop Frequency Bot.');
+      const msg = err?.message || 'Failed to stop Frequency Bot.';
+      setLocalError(msg);
+      onNotify('error', msg);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const startFrequencyBot = async () => {
-    if (!connected) {
-      onNotify('error', 'Connect your Deriv API token via Deriv API Connection first.');
-      return;
-    }
-    if (isAutoTrading) {
-      onStopAutoTrade();
-    }
-
-    let initialStake = frequencyBotStake;
-    if (frequencyBotAutoStakeEnabled) {
-      const bal = accountBalance > 0 ? accountBalance : 100;
-      initialStake = Math.max(
-        0.35,
-        parseFloat((bal * (frequencyBotAutoStakePct / 100)).toFixed(2))
-      );
-      setFrequencyBotStake(initialStake);
-    }
+    setLocalError(null);
+    setIsSubmitting(true);
 
     try {
+      if (isAutoTrading) {
+        await Promise.resolve(onStopAutoTrade());
+      }
+
+      const safeStake = Math.max(0.35, Number.isFinite(frequencyBotStake) ? frequencyBotStake : 1);
+      const safeAutoPct = Math.max(
+        0.1,
+        Math.min(100, Number.isFinite(frequencyBotAutoStakePct) ? frequencyBotAutoStakePct : 1)
+      );
+      let initialStake = safeStake;
+      if (frequencyBotAutoStakeEnabled) {
+        const bal = accountBalance > 0 ? accountBalance : 100;
+        initialStake = Math.max(0.35, parseFloat((bal * (safeAutoPct / 100)).toFixed(2)));
+        setFrequencyBotStake(initialStake);
+      }
+
       const res = await fetch('/api/cloud-bots/frequency/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           symbol,
-          analysisWindow,
+          analysisWindow: Math.max(100, Math.min(5000, Number(analysisWindow) || 1000)),
           stake: initialStake,
           autoStakeEnabled: frequencyBotAutoStakeEnabled,
-          autoStakePct: frequencyBotAutoStakePct,
-          martingale: frequencyBotMartingale,
-          targetPct: frequencyBotTargetPct,
+          autoStakePct: safeAutoPct,
+          martingale: Math.max(1, Number.isFinite(frequencyBotMartingale) ? frequencyBotMartingale : 2),
+          targetPct: Math.max(
+            0,
+            Math.min(100, Number.isFinite(frequencyBotTargetPct) ? frequencyBotTargetPct : 10)
+          ),
           contractType: frequencyBotContractType,
-          tp: frequencyBotTp,
-          sl: frequencyBotSl,
+          tp: Math.max(0.1, Number.isFinite(frequencyBotTp) ? frequencyBotTp : 10),
+          sl: Math.max(0.1, Number.isFinite(frequencyBotSl) ? frequencyBotSl : 50),
           maxRunsEnabled: frequencyBotMaxRunsEnabled,
-          maxRuns: frequencyBotMaxRuns,
-          duration: frequencyBotDuration,
+          maxRuns: Math.max(1, Number(frequencyBotMaxRuns) || 10),
+          duration: Math.max(1, Math.min(10, Number(frequencyBotDuration) || 1)),
           evenOddMode: frequencyBotEvenOddMode,
-          benchmarkPct: frequencyBotBenchmarkPct,
+          benchmarkPct: Math.max(
+            0,
+            Math.min(100, Number.isFinite(frequencyBotBenchmarkPct) ? frequencyBotBenchmarkPct : 10.3)
+          ),
           digitFilterEnabled: frequencyBotDigitFilterEnabled,
           filterDigits: frequencyBotFilterDigits,
           filterCompareMode: frequencyBotFilterCompareMode,
@@ -409,26 +440,39 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
           circleModeEnabled: frequencyBotCircleModeEnabled,
           circleType: frequencyBotCircleType,
           recoveryCircleType: frequencyBotRecoveryCircleType,
-          predictionDigit: frequencyBotPredictionDigit,
-          recoveryPredictionDigit: frequencyBotRecoveryPredictionDigit,
+          predictionDigit: Math.max(0, Math.min(9, Number(frequencyBotPredictionDigit) || 0)),
+          recoveryPredictionDigit: Math.max(
+            0,
+            Math.min(9, Number(frequencyBotRecoveryPredictionDigit) || 0)
+          ),
           recoveryContractType: frequencyBotRecoveryContractType,
-          recoveryTargetPct: frequencyBotRecoveryTargetPct,
+          recoveryTargetPct: Math.max(
+            0,
+            Math.min(100, Number.isFinite(frequencyBotRecoveryTargetPct) ? frequencyBotRecoveryTargetPct : 10)
+          ),
           recoveryCompareMode: frequencyBotRecoveryCompareMode,
           recoveryFilterDigits: frequencyBotRecoveryFilterDigits,
           virtualMode: Boolean(hasVirtualToken && frequencyBotVirtualMode),
-          virtualLossesTarget: frequencyBotVirtualLossesTarget,
+          virtualLossesTarget: Math.max(1, Number(frequencyBotVirtualLossesTarget) || 1),
           marketSwitchMode,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        onNotify('error', data?.error || 'Failed to start Frequency Bot.');
+        const msg = data?.error || 'Failed to start Frequency Bot.';
+        setLocalError(msg);
+        onNotify('error', msg);
       } else {
+        setLocalError(null);
         if (data?.cloudBots && onCloudBotsUpdate) onCloudBotsUpdate(data.cloudBots);
         onNotify('success', `Exact Frequency Match Bot started on ${symbol} (Cloud 24/7).`);
       }
     } catch (err: any) {
-      onNotify('error', err?.message || 'Failed to start Frequency Bot.');
+      const msg = err?.message || 'Failed to start Frequency Bot.';
+      setLocalError(msg);
+      onNotify('error', msg);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -580,6 +624,7 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                   onClick={() => onSwitchContractMode('pressure_noise')}
                   className="px-3 py-1 bg-gradient-to-r from-indigo-600/20 to-violet-600/20 hover:from-indigo-600/30 hover:to-violet-600/30 text-indigo-300 hover:text-white rounded-lg text-[10px] font-black uppercase tracking-wider border border-indigo-500/30 flex items-center gap-1.5 transition-all cursor-pointer shadow-sm active:scale-95"
                 >
+                  <span>⚡📊</span>
                   <span>Pressure &amp; Noise</span>
                 </button>
                 <div className="px-3 py-1 bg-emerald-500/10 text-emerald-400 rounded-lg text-[10px] font-black uppercase tracking-widest border border-emerald-500/20">
@@ -778,6 +823,7 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                           ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                           : 'bg-[#111217] text-slate-500 border border-[#2d2f36] hover:text-slate-300'
                       )}
+                      title="Auto Stake calculates initial stake as a percentage of your account balance"
                     >
                       Auto {frequencyBotAutoStakeEnabled ? 'ON' : 'OFF'}
                     </button>
@@ -914,10 +960,10 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                         onChange={(e: any) => setFrequencyBotCircleType(e.target.value)}
                         className="w-full bg-[#111217] border border-[#ff444f]/40 text-white text-xs font-sans font-bold rounded-xl px-3 py-2.5 outline-none focus:border-[#ff444f] transition-all disabled:opacity-50 cursor-pointer"
                       >
-                        <option value="green">Green Circle</option>
-                        <option value="blue">Blue Circle</option>
-                        <option value="orange">Orange Circle</option>
-                        <option value="red">Red Circle</option>
+                        <option value="green">🟢 Green Circle</option>
+                        <option value="blue">🔵 Blue Circle</option>
+                        <option value="orange">🟠 Orange Circle</option>
+                        <option value="red">🔴 Red Circle</option>
                       </select>
                     </div>
 
@@ -1099,6 +1145,7 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                           ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30'
                           : 'bg-[#111217] text-slate-500 border border-[#2d2f36] hover:text-slate-300'
                       )}
+                      title="Limit maximum number of winning runs"
                     >
                       Runs {frequencyBotMaxRunsEnabled ? 'ON' : 'OFF'}
                     </button>
@@ -1115,6 +1162,7 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                           setFrequencyBotMaxRuns(Math.max(1, parseInt(e.target.value, 10) || 1))
                         }
                         className="w-full bg-transparent text-white text-xs font-mono font-bold outline-none"
+                        placeholder="Target Wins"
                       />
                       <span className="text-[10px] text-indigo-400 font-bold shrink-0">Wins</span>
                     </div>
@@ -1158,19 +1206,24 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                   </label>
                   <div className="grid grid-cols-3 gap-1 bg-[#111217] p-1 rounded-xl border border-[#2d2f36] h-[38px] items-center">
                     {[
-                      { id: 'off', label: 'Off' },
-                      { id: 'loss', label: 'On Loss' },
-                      { id: 'always', label: 'On Trade' },
+                      { id: 'off', label: 'Off', tooltip: 'Disable switching completely' },
+                      { id: 'loss', label: 'On Loss', tooltip: 'Switch market upon a lost trade' },
+                      {
+                        id: 'always',
+                        label: 'On Trade',
+                        tooltip: 'Switch market after every contract bought',
+                      },
                     ].map((opt) => {
                       const isActive = marketSwitchMode === opt.id;
                       return (
                         <button
                           key={opt.id}
                           type="button"
+                          title={opt.tooltip}
                           disabled={isFrequencyBotTrading}
                           onClick={() => onSetMarketSwitchMode(opt.id as any)}
                           className={cn(
-                            'py-1.5 px-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer select-none disabled:opacity-50',
+                            'py-1.5 px-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer select-none active:scale-[0.97] disabled:opacity-50',
                             isActive
                               ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30'
                               : 'text-slate-500 hover:text-[#9ba1a6]'
@@ -1205,7 +1258,9 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                       }
                       className={cn(
                         'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50',
-                        frequencyBotSmartRecoveryEnabled ? 'bg-rose-500' : 'bg-[#111217]'
+                        frequencyBotSmartRecoveryEnabled
+                          ? 'bg-rose-500'
+                          : 'bg-[#111217] border-[#2d2f36]'
                       )}
                     >
                       <span
@@ -1255,10 +1310,10 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                             }
                             className="w-full bg-[#0a0b0d] border border-[#ff444f]/40 text-white text-xs font-sans font-bold rounded-xl px-3 py-2.5 outline-none focus:border-[#ff444f] transition-all disabled:opacity-50 cursor-pointer"
                           >
-                            <option value="green">Green Circle</option>
-                            <option value="blue">Blue Circle</option>
-                            <option value="orange">Orange Circle</option>
-                            <option value="red">Red Circle</option>
+                            <option value="green">🟢 Green Circle</option>
+                            <option value="blue">🔵 Blue Circle</option>
+                            <option value="orange">🟠 Orange Circle</option>
+                            <option value="red">🔴 Red Circle</option>
                           </select>
                         </div>
                       )}
@@ -1300,7 +1355,11 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                             max="100"
                             step="0.1"
                             disabled={
-                              isFrequencyBotTrading || frequencyBotCircleModeEnabled
+                              isFrequencyBotTrading ||
+                              ((frequencyBotRecoveryContractType === 'differ' ||
+                                frequencyBotRecoveryContractType === 'over' ||
+                                frequencyBotRecoveryContractType === 'under') &&
+                                frequencyBotCircleModeEnabled)
                             }
                             value={frequencyBotRecoveryTargetPct}
                             onChange={(e) =>
@@ -1319,7 +1378,11 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                             </label>
                             <input
                               type="text"
-                              disabled={isFrequencyBotTrading}
+                              disabled={
+                                isFrequencyBotTrading ||
+                                (frequencyBotRecoveryContractType === 'differ' &&
+                                  frequencyBotCircleModeEnabled)
+                              }
                               placeholder="e.g. 0,1,2"
                               value={frequencyBotRecoveryFilterDigits}
                               onChange={(e) =>
@@ -1338,7 +1401,11 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                           </label>
                           <button
                             type="button"
-                            disabled={isFrequencyBotTrading}
+                            disabled={
+                              isFrequencyBotTrading ||
+                              (frequencyBotRecoveryContractType === 'differ' &&
+                                frequencyBotCircleModeEnabled)
+                            }
                             onClick={() =>
                               setFrequencyBotRecoveryCompareMode(
                                 frequencyBotRecoveryCompareMode === 'higher' ? 'lower' : 'higher'
@@ -1358,7 +1425,7 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                         </div>
                       </>
                     ) : (
-                      <div className="col-span-3 text-[10px] text-[#9ba1a6] italic bg-[#0a0b0d] p-3 rounded-xl border border-[#2d2f36] flex items-center justify-center h-[38px]">
+                      <div className="col-span-3 text-[10px] text-[#9ba1a6] italic bg-[#0a0b0d] p-3 rounded-xl border border-[#2d2f36] flex items-center justify-center h-[38px] mb-0.5">
                         Even/Odd recovery matches use global Benchmark percentage and Even/Odd
                         modes.
                       </div>
@@ -1367,26 +1434,66 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                 )}
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-3 pt-1">
-                {!isFrequencyBotTrading ? (
-                  <button
-                    type="button"
-                    onClick={startFrequencyBot}
-                    className="flex-1 flex items-center justify-center gap-2 px-5 py-3 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] transition-all text-xs font-black uppercase tracking-widest text-white rounded-xl shadow-md cursor-pointer"
-                  >
-                    <Play size={14} fill="currentColor" />
-                    RUN
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={stopFrequencyBot}
-                    className="flex-1 flex items-center justify-center gap-2 px-5 py-3 bg-rose-600 hover:bg-rose-500 active:scale-[0.98] transition-all text-xs font-black uppercase tracking-widest text-white rounded-xl shadow-md animate-pulse cursor-pointer"
-                  >
-                    <Square size={14} fill="currentColor" />
-                    STOP
-                  </button>
+              <div className="space-y-2.5 pt-1">
+                {errorMsg && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-[11px] font-semibold text-rose-300">
+                    <AlertCircle size={14} className="shrink-0 mt-0.5 text-rose-400" />
+                    <span className="break-words">{errorMsg}</span>
+                  </div>
                 )}
+
+                <div
+                  className={cn(
+                    'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-[11px]',
+                    isFrequencyBotTrading
+                      ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-300'
+                      : 'border-[#2d2f36] bg-[#0a0b0d] text-slate-400'
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span
+                      className={cn(
+                        'w-2 h-2 rounded-full shrink-0',
+                        isFrequencyBotTrading
+                          ? 'bg-emerald-400 animate-pulse'
+                          : 'bg-slate-600'
+                      )}
+                    />
+                    <span className="font-mono truncate">{statusLog}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 text-[10px] font-bold uppercase tracking-wider">
+                    <span className="px-2 py-0.5 rounded-md bg-[#111217] border border-[#2d2f36] text-slate-300 font-mono">
+                      {activeBotSymbol}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-[#111217] border border-[#2d2f36] text-emerald-400 font-mono">
+                      Stake ${activeBotStake.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3">
+                  {!isFrequencyBotTrading ? (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={startFrequencyBot}
+                      className="flex-1 flex items-center justify-center gap-2 px-5 py-3 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] disabled:opacity-60 transition-all text-xs font-black uppercase tracking-widest text-white rounded-xl shadow-md cursor-pointer"
+                    >
+                      <Play size={14} fill="currentColor" />
+                      {isSubmitting ? 'STARTING...' : 'RUN'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={stopFrequencyBot}
+                      className="flex-1 flex items-center justify-center gap-2 px-5 py-3 bg-rose-600 hover:bg-rose-500 active:scale-[0.98] disabled:opacity-60 transition-all text-xs font-black uppercase tracking-widest text-white rounded-xl shadow-md animate-pulse cursor-pointer"
+                    >
+                      <Square size={14} fill="currentColor" />
+                      {isSubmitting ? 'STOPPING...' : 'STOP'}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -1504,7 +1611,7 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                     <Search size={20} className="text-[#555]" />
                   </div>
                   <p className="text-xs font-bold text-[#555] uppercase tracking-widest leading-relaxed">
-                    Background neural scanner <br /> tracking best markets live.
+                    Enable Smart Watcher <br /> in settings to track <br /> best markets live.
                   </p>
                 </div>
               )}
@@ -1531,16 +1638,21 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                 </div>
                 <div className="grid grid-cols-3 gap-1 bg-[#0a0b0d] p-1 rounded-xl border border-[#2d2f36] w-full">
                   {[
-                    { id: 'off', label: 'Off' },
-                    { id: 'loss', label: 'On Loss' },
-                    { id: 'always', label: 'On Trade' },
+                    { id: 'off', label: 'Off', tooltip: 'Disable switching completely' },
+                    { id: 'loss', label: 'On Loss', tooltip: 'Switch market upon a lost trade' },
+                    {
+                      id: 'always',
+                      label: 'On Trade',
+                      tooltip: 'Switch market after every contract bought',
+                    },
                   ].map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
+                      title={opt.tooltip}
                       onClick={() => onSetMarketSwitchMode(opt.id as any)}
                       className={cn(
-                        'py-2 px-1 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer select-none',
+                        'py-2 px-1 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer select-none active:scale-[0.97]',
                         marketSwitchMode === opt.id
                           ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30'
                           : 'text-[#555] hover:text-[#9ba1a6]'
@@ -1655,7 +1767,12 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                   AI Confidence
                 </p>
                 <p className="text-lg font-black tracking-tighter text-white">
-                  {analysis?.aiSignals ? `${(analysis.aiSignals.confidence * 100).toFixed(0)}%` : '0%'}
+                  {analysis?.aiSignals
+                    ? `${(analysis.aiSignals.confidence > 1
+                        ? analysis.aiSignals.confidence
+                        : analysis.aiSignals.confidence * 100
+                      ).toFixed(0)}%`
+                    : '0%'}
                 </p>
               </div>
             </div>
@@ -1731,7 +1848,7 @@ export const ClassicFrequencyView: React.FC<ClassicFrequencyViewProps> = ({
                 hint="Counter-trend play"
                 confidence="Medium"
                 onClick={() => {
-                  const isOver = analysis?.predictions.overUnder?.includes('Over');
+                  const isOver = analysis?.predictions.overUnder?.toLowerCase().includes('over');
                   onLoadSignalToTerminal({
                     symbol,
                     type: isOver ? 'over' : 'under',

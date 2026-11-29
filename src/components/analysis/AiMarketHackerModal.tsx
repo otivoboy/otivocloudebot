@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Play, ShieldCheck, Square, X, Zap } from 'lucide-react';
+import { Activity, Play, RotateCcw, ShieldCheck, Square, Target, X, Zap } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { cn } from '../../lib/utils';
 import type { AiHackerCloudState, CloudBotsSnapshot } from '../../types/cloudBots';
@@ -75,6 +75,13 @@ export const AiMarketHackerModal: React.FC<AiMarketHackerModalProps> = ({
       (localStorage.getItem('hacker_recovery_contract') as 'DIGITOVER' | 'DIGITUNDER') ||
       'DIGITOVER'
   );
+  const [hackerAutoRestartAfterTp, setHackerAutoRestartAfterTp] = useState(
+    () => localStorage.getItem('hacker_auto_restart_after_tp') === 'true'
+  );
+  const [hackerAutoRestartMaxTp, setHackerAutoRestartMaxTp] = useState(() => {
+    const val = parseFloat(localStorage.getItem('hacker_auto_restart_max_tp') || '50');
+    return isNaN(val) || val < 1 ? 50 : val;
+  });
   const [hackerSelectedMathSymbol, setHackerSelectedMathSymbol] = useState<string>('1HZ10V');
 
   const hackerScanning = Boolean(cloudState?.running);
@@ -83,6 +90,12 @@ export const AiMarketHackerModal: React.FC<AiMarketHackerModalProps> = ({
   const hackerWinsCount = cloudState?.winsCount ?? 0;
   const hackerLossesCount = cloudState?.lossesCount ?? 0;
   const hackerSessionProfit = cloudState?.sessionProfit ?? 0;
+  const hackerCumulativeProfit = cloudState?.cumulativeProfit ?? 0;
+  const activeHackerSessionProfit = hackerAutoRestartAfterTp
+    ? hackerCumulativeProfit
+    : hackerCumulativeProfit !== 0
+    ? hackerCumulativeProfit
+    : hackerSessionProfit;
   const hackerLogs = cloudState?.logs ?? [];
   const hackerMarketDigits = cloudState?.marketDigits ?? {};
   const hackerMathSummaries = cloudState?.mathSummaries ?? {};
@@ -157,6 +170,58 @@ export const AiMarketHackerModal: React.FC<AiMarketHackerModalProps> = ({
     localStorage.setItem('hacker_recovery_contract', hackerRecoveryContract);
   }, [hackerRecoveryContract]);
 
+  useEffect(() => {
+    localStorage.setItem('hacker_auto_restart_after_tp', hackerAutoRestartAfterTp.toString());
+  }, [hackerAutoRestartAfterTp]);
+
+  useEffect(() => {
+    localStorage.setItem('hacker_auto_restart_max_tp', hackerAutoRestartMaxTp.toString());
+  }, [hackerAutoRestartMaxTp]);
+
+  const prevCloudAutoRestartRef = useRef<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (!cloudState) return;
+    const prev = prevCloudAutoRestartRef.current;
+    const next = cloudState.autoRestartAfterTp;
+    prevCloudAutoRestartRef.current = next;
+    if (prev === true && next === false && !cloudState.running) {
+      setHackerAutoRestartAfterTp(false);
+    }
+  }, [cloudState]);
+
+  const syncHackerConfigNow = (patch: {
+    autoRestartAfterTp?: boolean;
+    autoRestartMaxTp?: number;
+  }) => {
+    fetch('/api/cloud-bots/ai-hacker/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.cloudBots && onCloudBotsUpdate) {
+          onCloudBotsUpdate(data.cloudBots);
+        }
+      })
+      .catch(() => {});
+  };
+
+  const resetHackerStats = async () => {
+    if (hackerScanning) return;
+    try {
+      const res = await fetch('/api/cloud-bots/ai-hacker/reset', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        onNotifyError(data?.error || 'Failed to reset AI Market Hacker session.');
+      } else if (data?.cloudBots && onCloudBotsUpdate) {
+        onCloudBotsUpdate(data.cloudBots);
+      }
+    } catch (err: any) {
+      onNotifyError(err?.message || 'Failed to reset AI Market Hacker session.');
+    }
+  };
+
   const toggleHackerAutoRestartWin = (enable: boolean) => {
     if (!hasVirtualToken) return;
     setHackerAutoRestartWin(enable);
@@ -202,6 +267,8 @@ export const AiMarketHackerModal: React.FC<AiMarketHackerModalProps> = ({
           sameMarketRecovery: hackerSameMarketRecovery,
           continuousSameMarket: hackerContinuousSameMarket,
           recoveryContract: hackerRecoveryContract,
+          autoRestartAfterTp: hackerAutoRestartAfterTp,
+          autoRestartMaxTp: hackerAutoRestartMaxTp,
         }),
       });
       const data = await res.json();
@@ -496,9 +563,9 @@ export const AiMarketHackerModal: React.FC<AiMarketHackerModalProps> = ({
                             </button>
                           </div>
                           <span className="text-[9px] text-cyan-300/80 font-medium block">
-                            After a loss, immediately places a recovery trade on the same market
-                            using {hackerRecoveryContract === 'DIGITOVER' ? 'Over 1' : 'Under 8'}{' '}
-                            with martingale stake.
+                            After a loss, the bot will immediately place a recovery trade on the same
+                            market using {hackerRecoveryContract === 'DIGITOVER' ? 'Over 1' : 'Under 8'}{' '}
+                            contract with martingale stake.
                           </span>
                         </div>
                       )}
@@ -539,12 +606,142 @@ export const AiMarketHackerModal: React.FC<AiMarketHackerModalProps> = ({
 
                       {hackerContinuousSameMarket && (
                         <div className="p-2.5 bg-emerald-500/10 rounded-xl border border-emerald-500/20 text-[9px] text-emerald-300 font-medium">
-                          <strong>Continuous Real Trading Active:</strong> Once the initial signal
-                          triggers the first REAL trade, the bot stays locked on that market for
-                          continuous execution with fast martingale recovery on loss.
+                          ⚡ <strong>Continuous Real Trading Active:</strong> Once the initial signal
+                          triggers the first REAL trade (after virtual threshold if Virtual Switch is
+                          ON), the bot stays locked on that market and continuously executes REAL
+                          trades directly without waiting for virtual loss signals again. On any
+                          loss, it fast immediately purchases the martingale recovery contract on the
+                          same market.
                         </div>
                       )}
                     </div>
+                  </div>
+                </div>
+
+                {/* Auto Reset & Start After Take Profit */}
+                <div
+                  className={cn(
+                    'rounded-2xl border p-4 space-y-3 transition-all',
+                    hackerAutoRestartAfterTp
+                      ? 'border-emerald-500/40 bg-emerald-950/20'
+                      : 'bg-[#0a0b0d] border-white/10'
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        disabled={hackerScanning}
+                        onClick={resetHackerStats}
+                        title="Reset cumulative profit counter"
+                        className="p-2 rounded-xl bg-[#141622] border border-[#292c3d] text-slate-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0 mt-0.5"
+                      >
+                        <RotateCcw size={15} />
+                      </button>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-black text-white leading-snug">
+                            Auto Reset &amp; Start After Take Profit
+                          </span>
+                          <span
+                            className={cn(
+                              'text-[10px] font-bold px-2 py-0.5 rounded font-mono uppercase',
+                              hackerAutoRestartAfterTp
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                : 'bg-white/10 text-slate-300'
+                            )}
+                          >
+                            {hackerAutoRestartAfterTp ? 'ON' : 'OFF'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed mt-1">
+                          When Take Profit is hit, automatically click reset (↻) &amp; auto-restart
+                          until the Auto Start Overall Take Profit Limit is reached
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={hackerAutoRestartAfterTp}
+                      aria-label="Auto Reset & Start After Take Profit"
+                      onClick={() => {
+                        const next = !hackerAutoRestartAfterTp;
+                        setHackerAutoRestartAfterTp(next);
+                        syncHackerConfigNow({ autoRestartAfterTp: next });
+                      }}
+                      className={cn(
+                        'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none mt-0.5',
+                        hackerAutoRestartAfterTp ? 'bg-emerald-500' : 'bg-slate-600'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                          hackerAutoRestartAfterTp ? 'translate-x-5' : 'translate-x-0'
+                        )}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5 pt-3 border-t border-white/10">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                      <Target size={14} className="text-emerald-400 shrink-0" />
+                      <span>Auto Start Overall Take Profit Limit ($ USD):</span>
+                    </div>
+                    <div className="text-xs font-mono font-bold text-slate-200">
+                      Current Session:{' '}
+                      <span
+                        className={cn(
+                          activeHackerSessionProfit >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                        )}
+                      >
+                        {activeHackerSessionProfit >= 0 ? '+' : '-'}$
+                        {Math.abs(activeHackerSessionProfit).toFixed(2)}
+                      </span>{' '}
+                      / ${hackerAutoRestartMaxTp.toFixed(2)} USD
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+                      <div className="flex items-center gap-1.5 bg-[#12141f] border border-[#292c3d] rounded-xl px-2.5 py-1.5 shrink-0">
+                        <span className="text-xs font-mono font-bold text-slate-400">$</span>
+                        <input
+                          type="number"
+                          min={1}
+                          step="1"
+                          value={hackerAutoRestartMaxTp}
+                          onChange={(e) => {
+                            const val = Math.max(1, parseFloat(e.target.value) || 50);
+                            setHackerAutoRestartMaxTp(val);
+                            syncHackerConfigNow({ autoRestartMaxTp: val });
+                          }}
+                          className="w-14 bg-transparent text-xs font-mono text-emerald-300 font-bold focus:outline-none tabular-nums"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                        {[20, 50, 100, 200].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              setHackerAutoRestartMaxTp(preset);
+                              syncHackerConfigNow({ autoRestartMaxTp: preset });
+                            }}
+                            className={cn(
+                              'flex-1 py-1.5 px-1.5 rounded-xl border text-[10px] font-mono font-bold cursor-pointer transition-colors whitespace-nowrap',
+                              hackerAutoRestartMaxTp === preset
+                                ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300'
+                                : 'bg-[#141622] border-[#292c3d] text-slate-300 hover:border-slate-500'
+                            )}
+                          >
+                            +${preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-[11px] font-mono text-slate-400 leading-relaxed">
+                      When total session profit hits +${hackerAutoRestartMaxTp.toFixed(2)} USD, the
+                      Auto Start switch turns OFF automatically and the bot stops.
+                    </p>
                   </div>
                 </div>
 
@@ -1000,8 +1197,11 @@ export const AiMarketHackerModal: React.FC<AiMarketHackerModalProps> = ({
                           key={index}
                           className={cn(
                             'py-0.5',
-                            log.includes('[SIGNAL')
+                            log.includes('[SIGNAL') || log.includes('[RULE]')
                               ? 'text-emerald-400 font-bold'
+                              : log.includes('[AUTO-RESET & RESTART]') ||
+                                log.includes('[OVERALL TP REACHED]')
+                              ? 'text-cyan-300 font-bold'
                               : log.includes('[RESULT]') && log.includes('WIN')
                               ? 'text-emerald-400'
                               : log.includes('[RESULT]') && log.includes('LOSS')

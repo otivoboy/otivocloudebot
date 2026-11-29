@@ -205,7 +205,7 @@ export const MarketMomentumAreaChart: React.FC<{
           />
         ))}
         <path d={areaPath} fill="url(#colorPrice)" />
-        <path d={linePath} fill="none" stroke="#ef4444" strokeWidth={2.5} strokeLinejoin="round" />
+        <path d={linePath} fill="none" stroke="#ef4444" strokeWidth={3} strokeLinejoin="round" />
       </svg>
     </div>
   );

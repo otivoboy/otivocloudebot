@@ -220,3 +220,401 @@
   overflow: hidden;
   animation: runpanel-row-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+/* --- Additional Contract Icons for BotBuilder RunPanel --- */
+.contract-icon-box .fall {
+  width: 2px;
+  height: 12px;
+  background: var(--icon-red);
+  transform: rotate(45deg);
+  position: relative;
+}
+.contract-icon-box .fall::after {
+  content: '';
+  position: absolute;
+  bottom: -1px; right: -3px;
+  width: 5px; height: 5px;
+  border-right: 2px solid var(--icon-red);
+  border-bottom: 2px solid var(--icon-red);
+}
+.contract-icon-box .fall::before {
+  content: '';
+  position: absolute;
+  top: -2px; left: -1px;
+  width: 3px; height: 2px;
+  background: var(--icon-teal);
+}
+
+.contract-icon-box .under-bar {
+  width: 16px;
+  height: 3px;
+  background: var(--icon-teal);
+  position: relative;
+}
+.contract-icon-box .under-arrow {
+  position: absolute;
+  width: 2px; height: 8px;
+  background: var(--icon-red);
+  top: 3px; right: 2px;
+  transform: rotate(-45deg);
+  transform-origin: top;
+}
+.contract-icon-box .under-arrow::after {
+  content: '';
+  position: absolute;
+  bottom: 0; right: -2px;
+  width: 4px; height: 4px;
+  border-right: 2px solid var(--icon-red);
+  border-bottom: 2px solid var(--icon-red);
+}
+.contract-icon-box .under-bar::before {
+  content: '';
+  position: absolute;
+  top: -2px; left: 1px;
+  width: 4px; height: 2px;
+  background: var(--icon-red);
+  transform: skewX(-45deg);
+}
+
+.contract-icon-box .matches {
+  width: 3px; height: 14px;
+  background: var(--icon-teal);
+  position: relative;
+}
+.contract-icon-box .matches::before, .contract-icon-box .matches::after {
+  content: '>';
+  position: absolute;
+  color: var(--icon-red);
+  font-family: monospace;
+  font-size: 16px;
+  font-weight: bold;
+  top: 50%;
+  transform: translateY(-50%) scaleY(1.5);
+}
+.contract-icon-box .matches::before { left: -8px; }
+.contract-icon-box .matches::after { right: -8px; transform: translateY(-50%) scaleY(1.5) rotate(180deg); }
+
+.contract-icon-box .differs {
+  width: 3px; height: 14px;
+  background: var(--icon-teal);
+  position: relative;
+}
+.contract-icon-box .differs::before {
+  content: '>';
+  position: absolute;
+  color: var(--icon-red);
+  font-size: 14px;
+  left: -8px; top: -2px;
+  transform: rotate(-20deg);
+}
+.contract-icon-box .differs::after {
+  content: '<';
+  position: absolute;
+  color: var(--icon-red);
+  font-size: 14px;
+  right: -7px; bottom: -2px;
+  transform: rotate(-20deg);
+}
+
+.contract-icon-box .over-bar {
+  width: 16px;
+  height: 3px;
+  background: var(--icon-teal);
+  position: relative;
+  margin-top: 6px;
+}
+.contract-icon-box .over-arrow {
+  position: absolute;
+  width: 2px; height: 8px;
+  background: var(--icon-red);
+  bottom: 3px; right: 2px;
+  transform: rotate(-45deg);
+  transform-origin: bottom;
+}
+.contract-icon-box .over-arrow::after {
+  content: '';
+  position: absolute;
+  top: 0; right: -2px;
+  width: 4px; height: 4px;
+  border-right: 2px solid var(--icon-red);
+  border-top: 2px solid var(--icon-red);
+}
+.contract-icon-box .over-bar::before {
+  content: '';
+  position: absolute;
+  bottom: -2px; left: 1px;
+  width: 4px; height: 2px;
+  background: var(--icon-red);
+  transform: skewX(-45deg);
+}
+
+.contract-icon-box .rise {
+  width: 2px;
+  height: 12px;
+  background: var(--icon-red);
+  transform: rotate(-45deg);
+  position: relative;
+}
+.contract-icon-box .rise::after {
+  content: '';
+  position: absolute;
+  top: -1px; right: -3px;
+  width: 5px; height: 5px;
+  border-right: 2px solid var(--icon-red);
+  border-top: 2px solid var(--icon-red);
+}
+.contract-icon-box .rise::before {
+  content: '';
+  position: absolute;
+  bottom: -2px; left: -1px;
+  width: 3px; height: 2px;
+  background: var(--icon-teal);
+}
+
+/* --- Wait Dots & Shimmer --- */
+.wait-design {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.wait-dot {
+  width: 4px;
+  height: 4px;
+  background-color: #aaaaaa;
+  border-radius: 50%;
+  animation: wait-bounce 1.4s infinite ease-in-out both;
+}
+.wait-dot:nth-child(1) { animation-delay: -0.32s; }
+.wait-dot:nth-child(2) { animation-delay: -0.16s; }
+@keyframes wait-bounce {
+  0%, 80%, 100% { transform: scale(0); }
+  40% { transform: scale(1.0); }
+}
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #2d2f2f transparent;
+}
+
+/* --- Blockly Dark Theme & Zelos Renderer Overrides --- */
+.blocklyDropDownDiv,
+.blocklyDropDownDiv *,
+.blocklyDropDownDiv .goog-menu,
+.blocklyDropDownDiv .goog-menuitem,
+.blocklyDropDownDiv .goog-menuitem-content,
+.blocklyDropDownDiv .blocklyMenuItemContent,
+.blocklyDropDownDiv .goog-menuitem-accel,
+.blocklyDropDownDiv .blocklyMenuItemContent *,
+.blocklyMenuItemContent,
+.blocklyMenuItemContent *,
+.goog-menuitem,
+.goog-menuitem-content,
+.goog-menuitem-accel {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  fill: #000000 !important;
+}
+
+.blocklyDropDownDiv .goog-menuitem:hover,
+.blocklyDropDownDiv .goog-menuitem-highlight,
+.goog-menuitem-highlight,
+.goog-menuitem-hover {
+  background-color: #eeeeee !important;
+}
+
+.blocklyCheckmark {
+  stroke: #000000 !important;
+}
+
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyMainBackground {
+  fill: #000000 !important;
+}
+
+.theme--dark .blocklyPath[fill='#fff'],
+.theme--dark .blocklyPath[fill='#ffffff'],
+.theme--dark .blocklyVariableGet .blocklyPath,
+.theme--dark .blocklyOutlinePath {
+  fill: #ffffff !important;
+}
+
+.theme--dark .zelos-renderer.zelos_renderer-theme rect.blocklyFieldRect.blocklyDropdownRect,
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyNonEditableText > rect:not(.blocklyDropdownRect),
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyEditableText > rect:not(.blocklyDropdownRect),
+.theme--dark .flyout rect.blocklyFieldRect.blocklyDropdownRect,
+.theme--dark .flyout .blocklyNonEditableText > rect:not(.blocklyDropdownRect),
+.theme--dark .flyout .blocklyEditableText > rect:not(.blocklyDropdownRect) {
+  fill: #ffffff !important;
+  rx: 12px !important;
+  ry: 12px !important;
+}
+
+.theme--dark .blocklyText {
+  fill: #ffffff;
+}
+
+.theme--dark .zelos-renderer .blocklyPath[fill='#ffffff'] ~ g .blocklyText,
+.theme--dark .zelos-renderer .blocklyPath[fill='#ffffff'] ~ .blocklyText,
+.theme--dark .zelos-renderer .blocklyPath[fill='#fff'] ~ g .blocklyText,
+.theme--dark .zelos-renderer .blocklyPath[fill='#fff'] ~ .blocklyText,
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ g .blocklyText,
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ .blocklyText,
+.theme--dark .zelos-renderer .blocklyPath[fill='#d2d2d2'] ~ g .blocklyText,
+.theme--dark .zelos-renderer .blocklyPath[fill='#d2d2d2'] ~ .blocklyText {
+  fill: #000000 !important;
+}
+
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyNonEditableText text,
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyEditableText text,
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyFieldRect + text,
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyDropdownText {
+  fill: #ffffff !important;
+}
+
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ g .blocklyEditableText rect,
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ g .blocklyNonEditableText rect,
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ g .blocklyFieldRect rect,
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ g rect.blocklyDropdownRect {
+  fill: #1a1a1a !important;
+}
+
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ g .blocklyEditableText text,
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ g .blocklyNonEditableText text,
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ g .blocklyFieldRect text,
+.theme--dark .zelos-renderer .blocklyPath[fill='#eeeeee'] ~ g .blocklyDropdownText {
+  fill: #ffffff !important;
+}
+
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyText.blocklyEditableText,
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyText.blocklyNonEditableText,
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyEditableText .blocklyText,
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyNonEditableText .blocklyText {
+  fill: #000000 !important;
+}
+
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyEditableText > image,
+.theme--dark .zelos-renderer.zelos_renderer-theme .blocklyNonEditableText > image {
+  filter: invert(1);
+}
+
+.theme--dark .blocklyTextRootBlockHeader,
+.theme--dark .blocklyTextRootBlockHeaderCollapsed {
+  width: 17rem !important;
+  color: #fff;
+  fill: #fff;
+  font-size: 1.9rem;
+}
+
+.theme--dark .blocklyTextTickAnalysis {
+  fill: #fff;
+  font-size: 1.6rem;
+}
+
+.blocklyNonEditableText:has(> .blocklyCheckbox) .blocklyFieldRect,
+.blocklyEditableText:has(> .blocklyCheckbox) .blocklyFieldRect {
+  width: 16px;
+  height: 16px;
+  y: 7;
+  x: 2;
+  fill: #000 !important;
+  stroke: #fff !important;
+  rx: 4px !important;
+  ry: 4px !important;
+}
+
+g.editing .blocklyEditableText {
+  display: none !important;
+}
+
+.blocklyScrollbarHandle,
+.blocklyScrollbarBackground {
+  display: none !important;
+}
+
+/* Hide native Blockly toolbox so our custom dark category sidebar takes over */
+.blocklyToolboxDiv,
+.blocklyTreeRoot,
+.blocklyToolboxCategory,
+.blocklyTreeRow,
+.blocklyToolboxContents {
+  display: none !important;
+  visibility: hidden !important;
+  width: 0 !important;
+  height: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  position: absolute !important;
+  left: -9999px !important;
+}
+
+.blocklyFlyout {
+  z-index: 70 !important;
+  display: block !important;
+  visibility: visible !important;
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease-in-out !important;
+  transform: translateX(-100%) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.flyout-open .blocklyFlyout {
+  transform: translateX(0) !important;
+  opacity: 1 !important;
+  pointer-events: all !important;
+}
+
+@media (max-width: 1023px) {
+  .blocklyFlyout {
+    transform: translateX(-100%) !important;
+  }
+  .flyout-open .blocklyFlyout {
+    transform: translateX(64px) !important;
+  }
+  .blocklyZoom,
+  .blocklyTrash,
+  .blocklyBubbleCanvas,
+  .blocklyMainWorkspaceScrollbar {
+    display: none !important;
+  }
+}
+
+.zelos-renderer.zelos_renderer-theme .blocklyFieldCheckbox rect,
+.zelos-renderer.zelos_renderer-theme .blocklyFieldCheckbox .blocklyFieldRect,
+.blocklyFieldCheckbox rect,
+.blocklyFieldCheckbox .blocklyFieldRect,
+g.blocklyFieldCheckbox rect,
+g.blocklyFieldCheckbox .blocklyFieldRect,
+.blocklyCheckbox rect {
+  fill: #000000 !important;
+  stroke: #ffffff !important;
+  stroke-width: 1px !important;
+  fill-opacity: 1 !important;
+  opacity: 1 !important;
+  rx: 4px !important;
+  ry: 4px !important;
+}
+
+.blocklyFieldCheckbox .blocklyCheckboxCheck,
+.blocklyFieldCheckbox .blocklyCheckboxPath,
+.blocklyFieldCheckbox .blocklyCheckboxCheckmark,
+g.blocklyFieldCheckbox .blocklyCheckboxCheck,
+g.blocklyFieldCheckbox .blocklyCheckboxPath,
+.blocklyCheckbox path:not(rect),
+.blocklyFieldCheckbox path:not(rect) {
+  fill: none !important;
+  stroke: #000000 !important;
+  stroke-width: 3px !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+  opacity: 1 !important;
+}
+
+.blocklyFieldCheckbox text.blocklyText,
+g.blocklyFieldCheckbox text,
+g.blocklyFieldCheckbox text.blocklyText,
+.blocklyCheckbox text {
+  fill: #000000 !important;
+  stroke: none !important;
+  opacity: 1 !important;
+}
+

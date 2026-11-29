@@ -56,19 +56,35 @@ export function ContractIcon({ type, className }: ContractIconProps) {
   const t = (type || '').toLowerCase().replace(/\s+/g, '');
 
   // Handle Dual contract types with paired icons
-  if (t === 'dualo5/u4') {
+  if (t === 'dualo5/u4' || t === 'dualo4/u5') {
     return (
-      <div className={cn('flex items-center gap-0.5 shrink-0', className)}>
+      <div className={cn('flex items-center gap-0.5 shrink-0', className, 'w-auto')}>
         <ContractIcon type="over" className="w-4 h-4" />
         <ContractIcon type="under" className="w-4 h-4" />
       </div>
     );
   }
-  if (t === 'dualh/l') {
+  if (t === 'dualh/l' || t === 'dualrise/fall') {
     return (
-      <div className={cn('flex items-center gap-0.5 shrink-0', className)}>
+      <div className={cn('flex items-center gap-0.5 shrink-0', className, 'w-auto')}>
         <ContractIcon type="rise" className="w-4 h-4" />
         <ContractIcon type="fall" className="w-4 h-4" />
+      </div>
+    );
+  }
+  if (t === 'dualeven/odd') {
+    return (
+      <div className={cn('flex items-center gap-0.5 shrink-0', className, 'w-auto')}>
+        <ContractIcon type="even" className="w-4 h-4" />
+        <ContractIcon type="odd" className="w-4 h-4" />
+      </div>
+    );
+  }
+  if (t === 'dualonlyups/downs' || t === 'dualups/downs') {
+    return (
+      <div className={cn('flex items-center gap-0.5 shrink-0', className, 'w-auto')}>
+        <ContractIcon type="runhigh" className="w-4 h-4" />
+        <ContractIcon type="runlow" className="w-4 h-4" />
       </div>
     );
   }

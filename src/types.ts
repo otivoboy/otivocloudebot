@@ -1,9 +1,12 @@
 import type { CloudBotsSnapshot } from './types/cloudBots';
+import { DEFAULT_FIXED_MART_STAKES } from './lib/fixedMartingale.ts';
 
 export type AuthMode = 'api_token' | 'pat';
 
 export type ExecSpeed = 'normal' | 'fast';
-export type TradingMode = 'single' | 'hybrid';
+export type TradingMode = 'single' | 'hybrid' | 'dual_sync';
+export type DualSyncPair = 'rise_fall' | 'over4_under5' | 'even_odd' | 'only_ups_downs';
+export type MarketSwitchMode = 'off' | 'on_loss' | 'on_trade';
 
 export type TradeType =
   | 'Differs'
@@ -16,9 +19,15 @@ export type TradeType =
   | 'Fall'
   | 'Higher'
   | 'Lower'
+  | 'Only Ups'
+  | 'Only Downs'
   | 'Accumulator'
   | 'Dual O5/U4'
-  | 'Dual H/L';
+  | 'Dual H/L'
+  | 'Dual Only Ups/Downs'
+  | 'Dual Rise/Fall'
+  | 'Dual O4/U5'
+  | 'Dual Even/Odd';
 
 export interface MarketInfo {
   label: string;
@@ -96,14 +105,84 @@ export const ALL_TRADE_TYPES: TradeType[] = [
   'Fall',
   'Higher',
   'Lower',
+  'Only Ups',
+  'Only Downs',
   'Accumulator',
   'Dual O5/U4',
   'Dual H/L',
+  'Dual Only Ups/Downs',
 ];
 
 export const DIGIT_TYPES: TradeType[] = ['Differs', 'Match', 'Over', 'Under'];
 export const BARRIER_TYPES: TradeType[] = ['Higher', 'Lower'];
-export const DUAL_TYPES: TradeType[] = ['Dual O5/U4', 'Dual H/L'];
+export const RUN_TYPES: TradeType[] = ['Only Ups', 'Only Downs', 'Dual Only Ups/Downs'];
+export const DUAL_TYPES: TradeType[] = [
+  'Dual O5/U4',
+  'Dual H/L',
+  'Dual Only Ups/Downs',
+  'Dual Rise/Fall',
+  'Dual O4/U5',
+  'Dual Even/Odd',
+];
+
+export interface DualSyncPairConfig {
+  id: DualSyncPair;
+  label: string;
+  tradeType: 'Dual Rise/Fall' | 'Dual O4/U5' | 'Dual Even/Odd' | 'Dual Only Ups/Downs';
+  legLabels: [string, string];
+  description: string;
+}
+
+export const DUAL_SYNC_PAIRS: DualSyncPairConfig[] = [
+  {
+    id: 'rise_fall',
+    label: 'Rise / Fall',
+    tradeType: 'Dual Rise/Fall',
+    legLabels: ['Rise', 'Fall'],
+    description: 'Simultaneous Rise & Fall; Martingale increases only on the losing side until TP.',
+  },
+  {
+    id: 'over4_under5',
+    label: 'Over 4 / Under 5',
+    tradeType: 'Dual O4/U5',
+    legLabels: ['Over 4', 'Under 5'],
+    description: 'Simultaneous Over 4 & Under 5; Martingale increases only on the losing side until TP.',
+  },
+  {
+    id: 'even_odd',
+    label: 'Even / Odd',
+    tradeType: 'Dual Even/Odd',
+    legLabels: ['Even', 'Odd'],
+    description: 'Simultaneous Even & Odd; Martingale increases only on the losing side until TP.',
+  },
+  {
+    id: 'only_ups_downs',
+    label: 'Only Ups / Only Downs',
+    tradeType: 'Dual Only Ups/Downs',
+    legLabels: ['Only Ups', 'Only Downs'],
+    description: 'Simultaneous Only Ups (RUNHIGH) & Only Downs (RUNLOW) over 2–5 ticks; Martingale increases only on the losing side until TP.',
+  },
+];
+
+export function getDualSyncPairConfig(pair?: DualSyncPair | null): DualSyncPairConfig {
+  return DUAL_SYNC_PAIRS.find((p) => p.id === pair) ?? DUAL_SYNC_PAIRS[2];
+}
+
+export const EVERY_TICK_SUPPORTED_TYPES: TradeType[] = [
+  'Differs',
+  'Match',
+  'Over',
+  'Under',
+  'Even',
+  'Odd',
+  'Rise',
+  'Fall',
+  'Dual O5/U4',
+];
+
+export function isEveryTickSupportedType(t: TradeType): boolean {
+  return EVERY_TICK_SUPPORTED_TYPES.includes(t);
+}
 
 export const VALID_DIGITS: Record<'Differs' | 'Match' | 'Over' | 'Under', number[]> = {
   Differs: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
@@ -115,16 +194,24 @@ export const VALID_DIGITS: Record<'Differs' | 'Match' | 'Over' | 'Under', number
 export interface BotSettings {
   market: string;
   exec: ExecSpeed;
+  everyTick?: boolean;
   mode: TradingMode;
+  dualSyncPair?: DualSyncPair;
   types: TradeType[];
   digits: Partial<Record<'Differs' | 'Match' | 'Over' | 'Under', number | null>>;
   barriers: Partial<Record<'Higher' | 'Lower', string>>;
+  dualOuPredictions?: { over: number; under: number };
+  dualHlAutoPercent?: boolean;
+  dualHlTargetPercent?: number;
+  dualHlBarrier5050?: boolean;
   growth: number; // 0.01 to 0.05
   atp: number; // Accumulator take profit >= 0.01
   stake: number;
   ticks: number; // 1-10 (or 5-10 for Higher/Lower, 0 for Accumulator-only)
   mart: boolean;
   mult: number;
+  fixedMart?: boolean;
+  fixedMartStakes?: number[];
   martTickStep: number; // 0 = disabled, 1-50
   martTicks: number; // alternate tick duration from martTickStep
   virtual: boolean;
@@ -132,6 +219,22 @@ export interface BotSettings {
   cont: boolean; // continuous real trading until a real win
   tp: number;
   sl: number;
+  recoveryEnabled?: boolean;
+  recoveryType?: TradeType;
+  recoveryDigits?: Partial<Record<'Differs' | 'Match' | 'Over' | 'Under', number | null>>;
+  recoveryBarriers?: Partial<Record<'Higher' | 'Lower', string>>;
+  recoveryDualOuPredictions?: { over: number; under: number };
+  recoveryDualHlAutoPercent?: boolean;
+  recoveryDualHlTargetPercent?: number;
+  recoveryDualHlBarrier5050?: boolean;
+  recoveryGrowth?: number;
+  recoveryAtp?: number;
+  recoveryTicks?: number;
+  analysisStreamEnabled?: boolean;
+  analysisStrategyByType?: Partial<Record<TradeType, string>>;
+  analysisSignalGate?: boolean;
+  marketSwitchMode?: MarketSwitchMode;
+  marketSwitchPool?: string[];
 }
 
 export interface SavedStrategy {
@@ -203,9 +306,14 @@ export interface TradeRecord {
   profit: number;
   won: boolean;
   legs?: number[];
+  legStakes?: [number, number];
+  legSteps?: [number, number];
   martingaleStep: number;
   sessionTotalAfter: number;
   balanceAfter?: number;
+  everyTick?: boolean;
+  tickDirection?: 'rise' | 'fall' | 'flat';
+  tickReason?: string;
 }
 
 export interface SessionStats {
@@ -228,10 +336,25 @@ export interface SessionStats {
   currentStake: number;
   baseStake: number;
   martingaleStep: number;
+  fixedMart?: boolean;
   currentTicks: number;
   activeTypeIndex: number;
   activeType: TradeType | null;
   currency: string;
+  everyTick?: boolean;
+  openTradesCount?: number;
+  lastTickId?: string;
+  lastTickWon?: boolean;
+  lastTickReason?: string;
+  lastTickDirection?: 'rise' | 'fall' | 'flat';
+  lastTickDigit?: number;
+  inRecovery?: boolean;
+  recoveryType?: TradeType | null;
+  activeAnalysisStrategy?: string | null;
+  activeMarket?: string | null;
+  dualSyncPair?: DualSyncPair | null;
+  dualSyncLegStakes?: [number, number] | null;
+  dualSyncLegSteps?: [number, number] | null;
 }
 
 export interface LogEntry {
@@ -250,12 +373,21 @@ export interface ActiveTrade {
   label: string;
   contractIds: string[];
   stake: number;
+  legStakes?: [number, number];
+  legSteps?: [number, number];
   currency: string;
   ticks: number;
   entrySpot?: number;
   currentSpot?: number;
   profit?: number;
   timestamp: string;
+  everyTick?: boolean;
+  martingaleStep?: number;
+  tickOutcome?: 'WIN' | 'LOSS';
+  tickDirection?: 'rise' | 'fall' | 'flat';
+  tickReason?: string;
+  isValidToSell?: boolean;
+  sellPrice?: number;
 }
 
 export interface OpenPosition {
@@ -276,6 +408,7 @@ export interface AppSnapshot {
   hasVirtualToken: boolean;
   session: SessionStats;
   activeTrade?: ActiveTrade | null;
+  activeTrades?: ActiveTrade[];
   trades: TradeRecord[];
   logs: LogEntry[];
   strategies: SavedStrategy[];
@@ -290,16 +423,24 @@ export interface AppSnapshot {
 export const DEFAULT_SETTINGS: BotSettings = {
   market: 'R_100',
   exec: 'normal',
+  everyTick: false,
   mode: 'single',
+  dualSyncPair: 'even_odd',
   types: ['Over'],
   digits: { Over: 4 },
   barriers: { Higher: '+0.5', Lower: '-0.5' },
+  dualOuPredictions: { over: 5, under: 4 },
+  dualHlAutoPercent: false,
+  dualHlTargetPercent: 50,
+  dualHlBarrier5050: false,
   growth: 0.02,
   atp: 1.0,
   stake: 1.0,
   ticks: 1,
   mart: false,
   mult: 2.1,
+  fixedMart: false,
+  fixedMartStakes: [...DEFAULT_FIXED_MART_STAKES],
   martTickStep: 0,
   martTicks: 2,
   virtual: false,
@@ -307,4 +448,20 @@ export const DEFAULT_SETTINGS: BotSettings = {
   cont: true,
   tp: 10,
   sl: 20,
+  recoveryEnabled: false,
+  recoveryType: 'Over',
+  recoveryDigits: { Over: 1, Under: 8, Differs: 0, Match: 0 },
+  recoveryBarriers: { Higher: '+0.5', Lower: '-0.5' },
+  recoveryDualOuPredictions: { over: 5, under: 4 },
+  recoveryDualHlAutoPercent: false,
+  recoveryDualHlTargetPercent: 50,
+  recoveryDualHlBarrier5050: false,
+  recoveryGrowth: 0.02,
+  recoveryAtp: 1.0,
+  recoveryTicks: 1,
+  analysisStreamEnabled: false,
+  analysisStrategyByType: {},
+  analysisSignalGate: false,
+  marketSwitchMode: 'off',
+  marketSwitchPool: MARKETS.map((m) => m.symbol),
 };

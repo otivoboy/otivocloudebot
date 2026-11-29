@@ -87,6 +87,7 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
   );
   const aiIndicatorRef = useRef(new AITickIndicator());
   const [pipSize, setPipSize] = useState(0.01);
+  const [lastUpdate, setLastUpdate] = useState(() => new Date().toLocaleTimeString());
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -190,6 +191,16 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
   useEffect(() => {
     localStorage.setItem('analysis_window', analysisWindow.toString());
   }, [analysisWindow]);
+
+  useEffect(() => {
+    const handleSync = (e: CustomEvent<{ symbol?: string }>) => {
+      if (e.detail?.symbol && e.detail.symbol !== symbol) {
+        setSymbol(e.detail.symbol);
+      }
+    };
+    window.addEventListener('analysis_market_sync', handleSync as EventListener);
+    return () => window.removeEventListener('analysis_market_sync', handleSync as EventListener);
+  }, [symbol]);
 
   useEffect(() => {
     if (activeWindow && activeWindow.symbol !== symbol) {
@@ -368,32 +379,34 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
       if (wsRef.current !== ws) return;
       setWsStatus('connected');
       ws.send(JSON.stringify({ active_symbols: 'brief' }));
-      ws.send(JSON.stringify({ forget_all: 'ticks' }));
 
-      uniqueSymbols.forEach((sym) => {
-        ws.send(
-          JSON.stringify({
-            ticks_history: sym,
-            count: analysisWindow,
-            end: 'latest',
-            style: 'ticks',
-            subscribe: 1,
-          })
-        );
-
-        const gran = DERIV_TIMEFRAME_CONFIG[selectedTimeframe]?.granularity || 60;
-        if (gran > 0) {
+      uniqueSymbols.forEach((sym, idx) => {
+        setTimeout(() => {
+          if (wsRef.current !== ws || ws.readyState !== WebSocket.OPEN) return;
           ws.send(
             JSON.stringify({
               ticks_history: sym,
-              count: 150,
+              count: analysisWindow,
               end: 'latest',
-              style: 'candles',
-              granularity: gran,
+              style: 'ticks',
               subscribe: 1,
             })
           );
-        }
+
+          const gran = DERIV_TIMEFRAME_CONFIG[selectedTimeframe]?.granularity || 60;
+          if (gran > 0) {
+            ws.send(
+              JSON.stringify({
+                ticks_history: sym,
+                count: 150,
+                end: 'latest',
+                style: 'candles',
+                granularity: gran,
+                subscribe: 1,
+              })
+            );
+          }
+        }, idx * 80);
       });
     };
 
@@ -401,9 +414,21 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
       if (wsRef.current !== ws) return;
       const data = JSON.parse(event.data);
       if (data.error) {
-        setWsStatus('error');
+        const failedSym = data.echo_req?.ticks_history;
+        if (failedSym && data.error.code !== 'AlreadySubscribed' && ws.readyState === WebSocket.OPEN) {
+          const retryPayload = { ...data.echo_req };
+          setTimeout(() => {
+            if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify(retryPayload));
+            }
+          }, 1200);
+        } else if (!failedSym && data.error.code !== 'AlreadySubscribed') {
+          setWsStatus('error');
+        }
         return;
       }
+
+      setWsStatus('connected');
 
       if (data.msg_type === 'active_symbols') {
         const s = data.active_symbols.find((item: any) => item.symbol === symbol);
@@ -438,6 +463,7 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
 
         if (sym === symbol) {
           setTicks(histTicks);
+          setLastUpdate(new Date().toLocaleTimeString());
         }
       }
 
@@ -527,6 +553,7 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
         if (sym === symbol) {
           aiIndicatorRef.current.update_tick(price);
           setTicks((prev) => [...prev, tick].slice(-analysisWindow));
+          setLastUpdate(new Date().toLocaleTimeString());
         }
       }
     };
@@ -650,6 +677,7 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
       if (tickDigits[tickDigits.length - 1] === digit) s += 40;
       const last5 = tickDigits.slice(-5);
       if (last5.filter((d) => d === digit).length >= 2) s += 25;
+      s += Math.random() * 2;
       return s;
     });
     return dScores.indexOf(Math.min(...dScores));
@@ -733,6 +761,20 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
       .map((f, i) => ({ digit: i, freq: f }))
       .sort((a, b) => b.freq - a.freq);
   }, [analysis]);
+
+  useEffect(() => {
+    if (analysis) {
+      (window as any).FREQUENCY_BOT_MOST_FREQUENT = analysis.mostFrequent;
+      (window as any).FREQUENCY_BOT_LEAST_FREQUENT = analysis.leastFrequent;
+      if (rankedDigits.length >= 10) {
+        (window as any).FREQUENCY_BOT_SECOND_MOST_FREQUENT = rankedDigits[1].digit;
+        (window as any).FREQUENCY_BOT_SECOND_LEAST_FREQUENT = rankedDigits[8].digit;
+      } else {
+        (window as any).FREQUENCY_BOT_SECOND_MOST_FREQUENT = analysis.mostFrequent;
+        (window as any).FREQUENCY_BOT_SECOND_LEAST_FREQUENT = analysis.leastFrequent;
+      }
+    }
+  }, [analysis, rankedDigits]);
 
   const [coldestHistory, setColdestHistory] = useState<number[]>([]);
   useEffect(() => {
@@ -1145,6 +1187,9 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
               symbolUseCount.current[best.symbol] = (symbolUseCount.current[best.symbol] || 0) + 1;
               setScanBestMarket(best);
               setLastScanTime(new Date().toLocaleTimeString());
+              (window as any).SCANNER_TARGET_SYMBOL = best.symbol;
+              (window as any).SCANNER_TARGET_DIGIT = best.digit;
+              (window as any).SCANNER_TARGET_PATTERN = best.seq || '';
             }
 
             clearTimeout(timeout);
@@ -1354,6 +1399,7 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
                 onClick={() => setShowScanResults(true)}
                 className="flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-sm font-black text-white transition-all shadow-lg active:scale-95 group overflow-hidden relative w-full sm:w-auto cursor-pointer"
               >
+                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]" />
                 <Activity size={18} fill="currentColor" />
                 OTIVO NEURAL ENGINE
               </button>
@@ -1561,7 +1607,11 @@ export const AnalysisPage: React.FC<AnalysisPageProps> = ({
         ) : layoutMode === 'grid' ? (
           <div className="space-y-4">
             {(contractAnalysisMode === 'pressure_noise' ||
-              windows.some((w) => (w.contractMode || contractAnalysisMode) === 'pressure_noise')) && (
+              contractAnalysisMode === 'over_under' ||
+              windows.some((w) => {
+                const m = w.contractMode || contractAnalysisMode;
+                return m === 'pressure_noise' || m === 'over_under';
+              })) && (
               <OverUnderActiveBot
                 markets={windows.map((win) => ({
                   symbol: win.symbol,

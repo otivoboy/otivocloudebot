@@ -21,6 +21,10 @@ export interface AutoBotCloudConfig {
   ouSingleDigitMax: number;
   isEdmsEnabled: boolean;
   ouPatternSelection: 'over1' | 'under8';
+  patternOuSwitchEnabled?: boolean;
+  patternOuDirection?: 'over' | 'under';
+  patternOuDigit?: number;
+  patternOuConsecutive?: number;
   analysisOppositeSignalEnabled: boolean;
 
   isRecoveryStreakModeEnabled: boolean;
@@ -30,6 +34,10 @@ export interface AutoBotCloudConfig {
   recoveryAccumulatorGrowthRate: number;
   recoveryAccumulatorTakeProfit: number;
   recoveryOuPatternSelection: 'over1' | 'under8';
+  recoveryPatternOuSwitchEnabled?: boolean;
+  recoveryPatternOuDirection?: 'over' | 'under';
+  recoveryPatternOuDigit?: number;
+  recoveryPatternOuConsecutive?: number;
   recoveryPriceDigitsInput: string;
   recoveryCustomPattern: string;
   recoveryStreakThreshold: number;
@@ -77,6 +85,7 @@ export interface AutoBotCloudConfig {
 
   tradeDuration: number;
   isRandomTicks: boolean;
+  tradeOnEveryTick?: boolean;
 
   accumulatorGrowthRate: number;
   accumulatorTakeProfit: number;
@@ -97,6 +106,8 @@ export interface AutoBotCloudConfig {
   patternRecoveryMode: boolean;
 
   isContinuousTrading: boolean;
+  continuousTradingOnLoss?: boolean;
+  recoverOnLastLostDigit?: boolean;
   alternateMarketRecovery: boolean;
   checkedMarkets: string[];
   stake: number;
@@ -122,6 +133,7 @@ export interface AutoBotCloudConfig {
 
 export interface AutoBotCloudState {
   running: boolean;
+  tradeOnEveryTick?: boolean;
   wins: number;
   losses: number;
   consecLosses: number;
@@ -134,6 +146,8 @@ export interface AutoBotCloudState {
   isCurrentTradeReal: boolean;
   lockedVirtualMarket: string | null;
   continuousLockedMarket: string | null;
+  continuousLossLockedMarket?: string | null;
+  continuousLossLockedDigit?: number | null;
   lostPatterns: string[];
   customPattern: string;
   patternSmartDigit: number | null;
@@ -145,7 +159,10 @@ export interface AutoBotCloudState {
 
 export interface GridMasterCloudConfig {
   markets: string[];
-  strategyMode: 'over1_under8' | 'over4_under5';
+  strategyMode: 'over1_under8' | 'over4_under5' | 'pattern_consecutive';
+  patternDirection?: 'over' | 'under';
+  patternBarrier?: number;
+  consecutiveCount?: number;
   stake: number;
   martingale: number;
   duration: number;
@@ -153,6 +170,9 @@ export interface GridMasterCloudConfig {
   sl: number;
   useVirtual: boolean;
   virtualLossTarget: number;
+  continuousRealOnLoss?: boolean;
+  autoRestartAfterTp?: boolean;
+  autoRestartMaxTp?: number;
 }
 
 export interface GridMasterCloudState {
@@ -162,6 +182,9 @@ export interface GridMasterCloudState {
   virtualWins: number;
   virtualLosses: number;
   profit: number;
+  cumulativeProfit?: number;
+  autoRestartAfterTp?: boolean;
+  autoRestartMaxTp?: number;
   currentStake: number;
   statusLog: string;
   errorMsg: string | null;
@@ -252,6 +275,8 @@ export interface AiHackerCloudConfig {
   sameMarketRecovery: boolean;
   continuousSameMarket: boolean;
   recoveryContract: 'DIGITOVER' | 'DIGITUNDER';
+  autoRestartAfterTp?: boolean;
+  autoRestartMaxTp?: number;
 }
 
 export interface AiHackerCloudState {
@@ -261,6 +286,9 @@ export interface AiHackerCloudState {
   lossesCount: number;
   virtualStats: { wins: number; losses: number };
   sessionProfit: number;
+  cumulativeProfit?: number;
+  autoRestartAfterTp?: boolean;
+  autoRestartMaxTp?: number;
   currentStake: number;
   logs: string[];
   mathSummaries: Record<string, HackerMathSummary>;

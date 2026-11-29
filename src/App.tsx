@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TopNav, NavTab } from './components/TopNav';
 import { TokenModal } from './components/TokenModal';
 import { TickChart } from './components/TickChart';
@@ -6,11 +6,23 @@ import { StrategyConfigPanel } from './components/StrategyConfigPanel';
 import { TradeLedgerTable } from './components/TradeLedgerTable';
 import { StrategiesView } from './components/StrategiesView';
 import { RunPanel } from './components/RunPanel';
-import { AutoBotPage } from './pages/AutoBotPage';
-import { AnalysisPage } from './pages/AnalysisPage';
-import { BotBuilderPage } from './pages/BotBuilderPage';
-import { MetaTraderPage, MtClosedTrade } from './pages/MetaTraderPage';
+import type { MtClosedTrade } from './pages/MetaTraderPage';
 import { useDerivPublicTicks } from './lib/useDerivPublicTicks';
+import { resolveDualHlBarriers } from './lib/dualHlBarriers';
+import { getInitialStakeForSettings } from './lib/fixedMartingale';
+
+const AutoBotPage = lazy(() =>
+  import('./pages/AutoBotPage').then((m) => ({ default: m.AutoBotPage }))
+);
+const AnalysisPage = lazy(() =>
+  import('./pages/AnalysisPage').then((m) => ({ default: m.AnalysisPage }))
+);
+const BotBuilderPage = lazy(() =>
+  import('./pages/BotBuilderPage').then((m) => ({ default: m.BotBuilderPage }))
+);
+const MetaTraderPage = lazy(() =>
+  import('./pages/MetaTraderPage').then((m) => ({ default: m.MetaTraderPage }))
+);
 import {
   AccountInfo,
   ActiveTrade,
@@ -50,6 +62,7 @@ const INITIAL_SESSION: SessionStats = {
   activeTypeIndex: 0,
   activeType: null,
   currency: 'USD',
+  activeMarket: null,
 };
 
 const VALID_TABS: NavTab[] = ['terminal', 'autobot', 'analysis', 'builder', 'metatrader'];
@@ -100,6 +113,47 @@ function readInitialSettings(): { settings: BotSettings; hadLocal: boolean } {
   return { settings: DEFAULT_SETTINGS, hadLocal: false };
 }
 
+interface TabErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class TabErrorBoundary extends Component<
+  { tabKey: string; children: React.ReactNode },
+  TabErrorBoundaryState
+> {
+  state: TabErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): TabErrorBoundaryState {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+
+  componentDidUpdate(prevProps: { tabKey: string }) {
+    if (prevProps.tabKey !== this.props.tabKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-xl border border-red-900/50 bg-[#111827] p-6 text-center space-y-3">
+          <p className="text-sm font-semibold text-red-400">Unable to display this module</p>
+          <p className="text-xs text-slate-400">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="rounded-lg bg-[#1F2937] px-4 py-2 text-xs font-medium text-white hover:bg-[#374151]"
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const initialSettingsState = useRef(readInitialSettings());
   const [activeTab, setActiveTab] = useState<NavTab>(readInitialTab);
@@ -113,6 +167,7 @@ export default function App() {
   const hasVirtualToken = Boolean(virtualAccount?.connected);
   const [session, setSession] = useState<SessionStats>(INITIAL_SESSION);
   const [activeTrade, setActiveTrade] = useState<ActiveTrade | null>(null);
+  const [activeTrades, setActiveTrades] = useState<ActiveTrade[]>([]);
   const [trades, setTrades] = useState<TradeRecord[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [strategies, setStrategies] = useState<SavedStrategy[]>([]);
@@ -175,8 +230,15 @@ export default function App() {
     }
   }, [runPanelOpen]);
 
+  const lastLocalSettingsChangeAtRef = useRef<number>(0);
+  const settingsRef = useRef<BotSettings>(settings);
+  settingsRef.current = settings;
+
   // Persist bot settings in localStorage and sync to server
   const handleSettingsChange = (next: BotSettings) => {
+    lastLocalSettingsChangeAtRef.current = Date.now();
+    initialSettingsState.current.hadLocal = true;
+    settingsRef.current = next;
     setSettings(next);
     try {
       localStorage.setItem('otivo_bot_settings', JSON.stringify(next));
@@ -248,7 +310,10 @@ export default function App() {
       tryAutoReconnectVirtual();
     }
     setSession(snap.session);
-    setActiveTrade(snap.activeTrade ?? null);
+    const snapActiveList =
+      snap.activeTrades ?? (snap.activeTrade ? [snap.activeTrade] : []);
+    setActiveTrades(snapActiveList);
+    setActiveTrade(snap.activeTrade ?? snapActiveList[0] ?? null);
     setTrades(snap.trades ?? []);
     setLogs(snap.logs ?? []);
     setStrategies(snap.strategies ?? []);
@@ -259,8 +324,13 @@ export default function App() {
     if (snap.cloudBots) setCloudBots(snap.cloudBots);
 
     // Only adopt server settings if client had no local saved settings yet
-    if (!initialSettingsState.current.hadLocal && snap.settings) {
+    if (
+      !initialSettingsState.current.hadLocal &&
+      Date.now() - lastLocalSettingsChangeAtRef.current >= 5000 &&
+      snap.settings
+    ) {
       const nextSettings = snap.hasVirtualToken ? snap.settings : { ...snap.settings, virtual: false };
+      settingsRef.current = nextSettings;
       setSettings(nextSettings);
       try {
         localStorage.setItem('otivo_bot_settings', JSON.stringify(nextSettings));
@@ -335,6 +405,15 @@ export default function App() {
       }
     });
 
+    es.addEventListener('active_trades', (e) => {
+      try {
+        const list: ActiveTrade[] = JSON.parse((e as MessageEvent).data);
+        setActiveTrades(Array.isArray(list) ? list : []);
+      } catch {
+        // ignore
+      }
+    });
+
     es.addEventListener('trade', (e) => {
       try {
         const record: TradeRecord = JSON.parse((e as MessageEvent).data);
@@ -342,6 +421,7 @@ export default function App() {
           prev.some((t) => t.id === record.id) ? prev : [record, ...prev].slice(0, 500)
         );
         setActiveTrade((prev) => (prev?.id === record.id ? null : prev));
+        setActiveTrades((prev) => prev.filter((item) => item.id !== record.id));
       } catch {
         // ignore
       }
@@ -349,6 +429,9 @@ export default function App() {
 
     es.addEventListener('settings', (e) => {
       try {
+        if (Date.now() - lastLocalSettingsChangeAtRef.current < 3000) {
+          return;
+        }
         const next: BotSettings = JSON.parse((e as MessageEvent).data);
         if (next && typeof next === 'object') {
           setSettings(next);
@@ -365,6 +448,7 @@ export default function App() {
 
     es.addEventListener('trades_reset', () => {
       setActiveTrade(null);
+      setActiveTrades([]);
       setTrades([]);
     });
 
@@ -519,23 +603,26 @@ export default function App() {
     }).catch(() => {});
   };
 
-  const handleSubscribeMultiMarkets = async (symbols: string[]) => {
+  const handleSubscribeMultiMarkets = useCallback(async (symbols: string[]) => {
     if (symbols.length === 0) return;
-    setWatchedMultiSymbols((prev) =>
-      Array.from(new Set([...prev, ...symbols])).slice(-20)
-    );
+    setWatchedMultiSymbols((prev) => {
+      if (symbols.every((s) => prev.includes(s))) {
+        return prev;
+      }
+      return Array.from(new Set([...prev, ...symbols])).slice(-20);
+    });
     await fetch('/api/markets/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ symbols }),
     }).catch(() => {});
-  };
+  }, []);
 
   const startWithSettings = async (overrideSettings: BotSettings) => {
     setActionError(null);
     const mergedSettings: BotSettings = {
       ...overrideSettings,
-      exec: settings.exec,
+      exec: settingsRef.current.exec,
     };
     handleSettingsChange(mergedSettings);
     setRunPanelOpen(true);
@@ -552,7 +639,7 @@ export default function App() {
 
   const handleStartTrading = async () => {
     try {
-      await startWithSettings(settings);
+      await startWithSettings(settingsRef.current);
     } catch (err: any) {
       setActionError(err?.message || 'Failed to start trading.');
     }
@@ -605,7 +692,7 @@ export default function App() {
   };
 
   const handleLoadStrategy = (loaded: BotSettings) => {
-    handleSettingsChange(loaded);
+    handleSettingsChange({ ...DEFAULT_SETTINGS, ...loaded });
     handleMarketPreviewChange(loaded.market);
     setActiveTab('terminal');
     setTerminalSubTab('terminal');
@@ -625,14 +712,65 @@ export default function App() {
 
   const currency = account?.currency || session.currency || 'USD';
 
+  const activeTypeWithTarget = (() => {
+    const t = session.activeType;
+    if (!t) return null;
+    if (t === 'Differs' || t === 'Match' || t === 'Over' || t === 'Under') {
+      const d = session.inRecovery ? settings.recoveryDigits?.[t] : settings.digits[t];
+      return d !== null && d !== undefined ? `${t} ${d}` : `${t} (Rnd)`;
+    }
+    if (t === 'Accumulator') {
+      const g = session.inRecovery ? (settings.recoveryGrowth ?? settings.growth) : settings.growth;
+      return `${t} ${Math.round(g * 100)}%`;
+    }
+    if (t === 'Dual H/L') {
+      const resolved = resolveDualHlBarriers({
+        market: session.activeMarket || settings.market,
+        ticks,
+        barrier5050: session.inRecovery
+          ? settings.recoveryDualHlBarrier5050
+          : settings.dualHlBarrier5050,
+        autoPercent: session.inRecovery
+          ? settings.recoveryDualHlAutoPercent
+          : settings.dualHlAutoPercent,
+        targetPercent: session.inRecovery
+          ? settings.recoveryDualHlTargetPercent
+          : settings.dualHlTargetPercent,
+        manualBarriers: session.inRecovery
+          ? settings.recoveryBarriers ?? settings.barriers
+          : settings.barriers,
+      });
+      return `Dual H${resolved.Higher}/L${resolved.Lower}`;
+    }
+    if (t === 'Dual Only Ups/Downs') {
+      return 'Dual Only Ups / Downs';
+    }
+    return t;
+  })();
+
   const statusLabel = (() => {
     if (session.status === 'stopping') return 'Stopping';
     if (session.status === 'error') return 'Halted (Error)';
     if (session.status === 'idle') return 'Idle';
     if (hasVirtualToken && !session.inRealPhase) {
-      return `Virtual (${session.virtualLossesStreak}/${session.vneed}L)`;
+      return session.everyTick
+        ? `Every Tick · Virtual (${session.virtualLossesStreak}/${session.vneed}L)`
+        : `Virtual (${session.virtualLossesStreak}/${session.vneed}L)`;
     }
-    return session.activeType ? `Real · ${session.activeType}` : 'Real Trading';
+    const prefix = session.inRecovery
+      ? 'Recovery'
+      : session.everyTick
+      ? 'Every Tick'
+      : 'Real';
+    const activeMktLabel =
+      settings.marketSwitchMode && settings.marketSwitchMode !== 'off' && session.activeMarket
+        ? ` · ${session.activeMarket}`
+        : '';
+    return activeTypeWithTarget
+      ? `${prefix} · ${activeTypeWithTarget}${activeMktLabel}`
+      : session.everyTick
+      ? `Every Tick (1t)${activeMktLabel}`
+      : `Real Trading${activeMktLabel}`;
   })();
 
   return (
@@ -645,7 +783,13 @@ export default function App() {
       />
 
       <div className="flex flex-1 min-h-0 w-full relative">
-        <main className="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-36 md:pb-20 lg:pb-8 overflow-x-hidden">
+        <main
+          className={
+            activeTab === 'builder'
+              ? 'flex-1 min-w-0 overflow-hidden'
+              : 'flex-1 min-w-0 px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-36 md:pb-20 lg:pb-8 overflow-x-hidden'
+          }
+        >
         {activeTab === 'terminal' && (
           <div className="space-y-4 sm:space-y-5">
             {/* Terminal Sub-Tabs: Trading Terminal | Saved Strategies | Trade Ledger */}
@@ -693,6 +837,15 @@ export default function App() {
                       onSaveStrategy={(name) => handleSaveStrategy(name)}
                       actionError={actionError}
                       hasVirtualToken={hasVirtualToken}
+                      ticks={(() => {
+                        const targetMkt =
+                          session.status === 'running' && session.activeMarket
+                            ? session.activeMarket
+                            : settings.market;
+                        return tickMarket === targetMkt
+                          ? ticks
+                          : (mergedMultiTicks[targetMkt] ?? ticks);
+                      })()}
                     />
                   </div>
 
@@ -729,12 +882,14 @@ export default function App() {
                         <span className="block text-xs text-slate-400">Active Stake</span>
                         <span className="mt-1 block font-mono text-lg sm:text-xl font-semibold text-white tabular-nums">
                           {(session.status === 'idle'
-                            ? settings.stake
+                            ? getInitialStakeForSettings(settings)
                             : session.currentStake
                           ).toFixed(2)}{' '}
                           <span className="text-xs font-normal text-slate-400">
                             {session.martingaleStep > 0
                               ? `${currency} · Step ${session.martingaleStep}`
+                              : settings.fixedMart
+                              ? `${currency} · Fixed`
                               : currency}
                           </span>
                         </span>
@@ -781,85 +936,103 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'autobot' && (
-          <AutoBotPage
-            multiTicks={mergedMultiTicks}
-            session={session}
-            connected={Boolean(account?.connected)}
-            currency={currency}
-            accountBalance={account?.balance ?? 0}
-            accountType={account?.accountType ?? 'DEMO'}
-            hasVirtualToken={hasVirtualToken}
-            cloudAutoBot={cloudBots?.autobot}
-            onCloudBotsUpdate={setCloudBots}
-            onSubscribeMarkets={handleSubscribeMultiMarkets}
-            onStartWithSettings={startWithSettings}
-            onStopTrading={handleStopTrading}
-            onLoadToTerminal={handleLoadStrategy}
-          />
-        )}
+        <TabErrorBoundary tabKey={activeTab}>
+          <Suspense
+            fallback={
+              <div className="flex min-h-[320px] items-center justify-center rounded-xl border border-[#232A38] bg-[#111722] text-sm text-slate-400">
+                Loading module…
+              </div>
+            }
+          >
+            {activeTab === 'autobot' && (
+              <AutoBotPage
+                multiTicks={mergedMultiTicks}
+                session={session}
+                connected={Boolean(account?.connected)}
+                currency={currency}
+                accountBalance={account?.balance ?? 0}
+                accountType={account?.accountType ?? 'DEMO'}
+                hasVirtualToken={hasVirtualToken}
+                cloudAutoBot={cloudBots?.autobot}
+                onCloudBotsUpdate={setCloudBots}
+                onSubscribeMarkets={handleSubscribeMultiMarkets}
+                onStartWithSettings={startWithSettings}
+                onStopTrading={handleStopTrading}
+                onLoadToTerminal={handleLoadStrategy}
+              />
+            )}
 
-        {activeTab === 'analysis' && (
-          <AnalysisPage
-            multiTicks={mergedMultiTicks}
-            connected={Boolean(account?.connected)}
-            accountBalance={account?.balance ?? 0}
-            currency={currency}
-            hasVirtualToken={hasVirtualToken}
-            session={session}
-            currentSettings={settings}
-            cloudBots={cloudBots}
-            onCloudBotsUpdate={setCloudBots}
-            onSubscribeMarkets={handleSubscribeMultiMarkets}
-            onLoadToTerminal={handleLoadStrategy}
-            onStartWithSettings={startWithSettings}
-          />
-        )}
+            {activeTab === 'analysis' && (
+              <AnalysisPage
+                multiTicks={mergedMultiTicks}
+                connected={Boolean(account?.connected)}
+                accountBalance={account?.balance ?? 0}
+                currency={currency}
+                hasVirtualToken={hasVirtualToken}
+                session={session}
+                currentSettings={settings}
+                cloudBots={cloudBots}
+                onCloudBotsUpdate={setCloudBots}
+                onSubscribeMarkets={handleSubscribeMultiMarkets}
+                onLoadToTerminal={handleLoadStrategy}
+                onStartWithSettings={startWithSettings}
+              />
+            )}
 
-        {activeTab === 'builder' && (
-          <BotBuilderPage
-            connected={Boolean(account?.connected)}
-            hasVirtualToken={hasVirtualToken}
-            session={session}
-            currency={currency}
-            onStartWithSettings={startWithSettings}
-            onStopTrading={handleStopTrading}
-            onLoadToTerminal={handleLoadStrategy}
-            onSaveStrategy={handleSaveStrategy}
-          />
-        )}
+            {activeTab === 'builder' && (
+              <BotBuilderPage
+                connected={Boolean(account?.connected)}
+                account={account}
+                hasVirtualToken={hasVirtualToken}
+                session={session}
+                currency={currency}
+                multiTicks={mergedMultiTicks}
+                onSubscribeMarkets={handleSubscribeMultiMarkets}
+                onRefreshBalance={handleRefreshBalance}
+                onOpenTokenModal={() => setTokenModalOpen(true)}
+                onStartWithSettings={startWithSettings}
+                onStopTrading={handleStopTrading}
+                onLoadToTerminal={handleLoadStrategy}
+                onSaveStrategy={handleSaveStrategy}
+              />
+            )}
 
-        {activeTab === 'metatrader' && (
-          <MetaTraderPage
-            account={account}
-            positions={positions}
-            multiTicks={mergedMultiTicks}
-            lastClosedTrade={lastClosedMtTrade}
-            onSubscribeMarkets={handleSubscribeMultiMarkets}
-          />
-        )}
+            {activeTab === 'metatrader' && (
+              <MetaTraderPage
+                account={account}
+                positions={positions}
+                multiTicks={mergedMultiTicks}
+                lastClosedTrade={lastClosedMtTrade}
+                onSubscribeMarkets={handleSubscribeMultiMarkets}
+              />
+            )}
+          </Suspense>
+        </TabErrorBoundary>
         </main>
 
-        {/* Global Run Panel across ALL pages (Full-height Docked Sidebar on lg+, Expandable Bottom Drawer on mobile) */}
-        <RunPanel
-          open={runPanelOpen}
-          onToggleOpen={() => setRunPanelOpen(!runPanelOpen)}
-          session={session}
-          settings={settings}
-          activeTrade={activeTrade}
-          trades={trades}
-          logs={logs}
-          currency={currency}
-          connected={Boolean(account?.connected)}
-          hasVirtualToken={hasVirtualToken}
-          showRunButton={activeTab === 'terminal'}
-          onToggleFastExec={(fast) =>
-            handleSettingsChange({ ...settings, exec: fast ? 'fast' : 'normal' })
-          }
-          onStartTrading={handleStartTrading}
-          onStopTrading={handleStopTrading}
-          onResetStats={handleResetStats}
-        />
+        {/* Global Run Panel across non-builder pages (Full-height Docked Sidebar on lg+, Expandable Bottom Drawer on mobile) */}
+        {activeTab !== 'builder' && (
+          <RunPanel
+            open={runPanelOpen}
+            onToggleOpen={() => setRunPanelOpen(!runPanelOpen)}
+            session={session}
+            settings={settings}
+            activeTrade={activeTrade}
+            activeTrades={activeTrades}
+            trades={trades}
+            logs={logs}
+            currency={currency}
+            connected={Boolean(account?.connected)}
+            hasVirtualToken={hasVirtualToken}
+            showRunButton={activeTab === 'terminal'}
+            onToggleFastExec={(fast) =>
+              handleSettingsChange({ ...settingsRef.current, exec: fast ? 'fast' : 'normal' })
+            }
+            onStartTrading={handleStartTrading}
+            onStopTrading={handleStopTrading}
+            onResetStats={handleResetStats}
+          />
+        )}
       </div>
 
       <TokenModal

@@ -379,7 +379,7 @@ export const OtivoNeuralModal: React.FC<OtivoNeuralModalProps> = ({
                       100,
                       Math.max(
                         0,
-                        (Math.abs(autoSessionProfit) /
+                        (autoSessionProfit /
                           (autoSessionProfit >= 0 ? scannerSettings.tp : scannerSettings.sl)) *
                           100
                       )

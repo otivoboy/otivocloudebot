@@ -1,28 +1,85 @@
 {
-  "market": "1HZ25V",
-  "exec": "fast",
-  "mode": "single",
+  "market": "1HZ100V",
+  "exec": "normal",
+  "everyTick": false,
+  "mode": "dual_sync",
+  "dualSyncPair": "only_ups_downs",
   "types": [
-    "Differs"
+    "Dual Only Ups/Downs"
   ],
   "digits": {
-    "Over": 4
+    "Over": 4,
+    "Differs": 0
   },
   "barriers": {
-    "Higher": "+0.5",
-    "Lower": "-0.5"
+    "Higher": "+0.16",
+    "Lower": "-0.16"
   },
+  "dualOuPredictions": {
+    "over": 5,
+    "under": 4
+  },
+  "dualHlAutoPercent": true,
+  "dualHlTargetPercent": 50,
+  "dualHlBarrier5050": true,
   "growth": 0.02,
   "atp": 1,
-  "stake": 1,
-  "ticks": 1,
+  "stake": 0.35,
+  "ticks": 2,
   "mart": true,
-  "mult": 15,
+  "mult": 8,
+  "fixedMart": false,
+  "fixedMartStakes": [
+    0.35,
+    0.39,
+    0.84,
+    1.68,
+    3.46,
+    7.14,
+    14.75,
+    30.38,
+    63.2,
+    130,
+    280
+  ],
   "martTickStep": 0,
   "martTicks": 2,
   "virtual": false,
   "vneed": 2,
   "cont": true,
   "tp": 10,
-  "sl": 20
+  "sl": 20,
+  "recoveryEnabled": false,
+  "recoveryType": "Over",
+  "recoveryDigits": {
+    "Over": 1,
+    "Under": 8,
+    "Differs": 0,
+    "Match": 0
+  },
+  "recoveryBarriers": {
+    "Higher": "+0.16",
+    "Lower": "-0.16"
+  },
+  "recoveryDualOuPredictions": {
+    "over": 7,
+    "under": 2
+  },
+  "recoveryDualHlAutoPercent": true,
+  "recoveryDualHlTargetPercent": 50,
+  "recoveryDualHlBarrier5050": true,
+  "recoveryGrowth": 0.02,
+  "recoveryAtp": 1,
+  "recoveryTicks": 5,
+  "analysisStreamEnabled": true,
+  "analysisStrategyByType": {
+    "Differs": "differs_10tool"
+  },
+  "analysisSignalGate": false,
+  "marketSwitchMode": "on_trade",
+  "marketSwitchPool": [
+    "1HZ10V",
+    "1HZ25V",
+    "R_100"
+  ]
 }

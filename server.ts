@@ -170,6 +170,149 @@ app.post('/api/markets/subscribe', async (req, res) => {
   }
 });
 
+app.get('/api/markets/active-symbols', async (_req, res) => {
+  try {
+    const symbols = await engine.getActiveSymbols();
+    res.json({ active_symbols: symbols });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to fetch active symbols.' });
+  }
+});
+
+app.get('/api/markets/contracts-for', async (req, res) => {
+  try {
+    const symbol = String(req.query.symbol || 'R_100');
+    const available = await engine.getContractsFor(symbol);
+    res.json({ symbol, available });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to fetch contract details.' });
+  }
+});
+
+app.post('/api/contract/sell', async (req, res) => {
+  try {
+    const contractId =
+      req.body?.contractId !== undefined ? String(req.body.contractId) : undefined;
+    const result = await engine.sellActiveContract(contractId);
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to close contract early.' });
+  }
+});
+
+app.get('/api/market/candles', async (req, res) => {
+  try {
+    const symbol = String(req.query.symbol || 'R_100');
+    const granularity = req.query.granularity !== undefined ? Number(req.query.granularity) : 60;
+    const count = req.query.count !== undefined ? Number(req.query.count) : 60;
+    const data = await engine.fetchMarketCandles(symbol, granularity, count);
+    res.json(data);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to fetch market candles.' });
+  }
+});
+
+app.post('/api/bot-builder/trade', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const result = await engine.executeBotBuilderTrade({
+      symbol: String(body.symbol || 'R_100'),
+      contractType: String(body.contractType || 'CALL'),
+      contractType2: body.contractType2 ? String(body.contractType2) : undefined,
+      stake: Number(body.stake ?? 1),
+      duration: body.duration !== undefined ? Number(body.duration) : undefined,
+      durationUnit: body.durationUnit ? String(body.durationUnit) : undefined,
+      prediction: body.prediction,
+      prediction2: body.prediction2,
+      barrier: body.barrier,
+      barrier2: body.barrier2,
+      barrierType: body.barrierType ? String(body.barrierType) : undefined,
+      growthRate: body.growthRate !== undefined ? Number(body.growthRate) : undefined,
+      takeProfit: body.takeProfit !== undefined ? Number(body.takeProfit) : undefined,
+      stopLoss: body.stopLoss !== undefined ? Number(body.stopLoss) : undefined,
+      multiplier: body.multiplier !== undefined ? Number(body.multiplier) : undefined,
+      isVirtual: Boolean(body.isVirtual),
+      strategyName: body.strategyName ? String(body.strategyName) : undefined,
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Bot Builder trade failed.' });
+  }
+});
+
+app.post('/api/bot-builder/buy', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const result = await engine.buyBotBuilderContract({
+      symbol: String(body.symbol || 'R_100'),
+      contractType: String(body.contractType || 'CALL'),
+      stake: Number(body.stake ?? 1),
+      duration: body.duration !== undefined ? Number(body.duration) : undefined,
+      durationUnit: body.durationUnit ? String(body.durationUnit) : undefined,
+      prediction: body.prediction,
+      barrier: body.barrier,
+      barrier2: body.barrier2,
+      barrierType: body.barrierType ? String(body.barrierType) : undefined,
+      growthRate: body.growthRate !== undefined ? Number(body.growthRate) : undefined,
+      takeProfit: body.takeProfit !== undefined ? Number(body.takeProfit) : undefined,
+      stopLoss: body.stopLoss !== undefined ? Number(body.stopLoss) : undefined,
+      multiplier: body.multiplier !== undefined ? Number(body.multiplier) : undefined,
+      isVirtual: Boolean(body.isVirtual),
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Bot Builder open buy failed.' });
+  }
+});
+
+app.get('/api/bot-builder/contract/:id', (req, res) => {
+  const status = engine.getBotBuilderContractStatus(req.params.id);
+  if (!status) {
+    res.status(404).json({ error: 'Contract not found.' });
+    return;
+  }
+  res.json(status);
+});
+
+app.post('/api/bot-builder/sell', async (req, res) => {
+  try {
+    const cid = String(req.body?.contractId || '');
+    const result = await engine.sellBotBuilderContract(cid);
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to sell contract.' });
+  }
+});
+
+app.post('/api/bot-builder/proposal', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const quote = await engine.getBotBuilderProposalQuote({
+      symbol: String(body.symbol || 'R_100'),
+      contractType: String(body.contractType || 'CALL'),
+      stake: Number(body.stake ?? 1),
+      duration: body.duration !== undefined ? Number(body.duration) : undefined,
+      durationUnit: body.durationUnit ? String(body.durationUnit) : undefined,
+      prediction: body.prediction,
+      barrier: body.barrier,
+      barrierType: body.barrierType ? String(body.barrierType) : undefined,
+      growthRate: body.growthRate !== undefined ? Number(body.growthRate) : undefined,
+    });
+    res.json(quote);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Proposal query failed.' });
+  }
+});
+
+app.post('/api/account/topup-virtual', async (_req, res) => {
+  try {
+    const result = await engine.topupVirtualAccount();
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Demo topup failed.' });
+  }
+});
+
 app.get('/api/settings', (_req, res) => {
   res.json({ settings: engine.getSettings() });
 });
@@ -298,8 +441,9 @@ app.put('/api/cloud-bots/autobot/config', (req, res) => {
   }
 });
 
-app.post('/api/cloud-bots/autobot/start', (req, res) => {
+app.post('/api/cloud-bots/autobot/start', async (req, res) => {
   try {
+    await engine.ensureAccountConnected();
     engine.cloudBots.startAutoBot(req.body?.config ?? req.body);
     res.json({ cloudBots: engine.cloudBots.getSnapshot() });
   } catch (err: any) {
@@ -325,8 +469,18 @@ app.post('/api/cloud-bots/autobot/reset', (_req, res) => {
   }
 });
 
-app.post('/api/cloud-bots/grid-master/start', (req, res) => {
+app.put('/api/cloud-bots/grid-master/config', (req, res) => {
   try {
+    engine.cloudBots.updateGridMasterConfig(req.body ?? {});
+    res.json({ cloudBots: engine.cloudBots.getSnapshot() });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to update Grid Master config.' });
+  }
+});
+
+app.post('/api/cloud-bots/grid-master/start', async (req, res) => {
+  try {
+    await engine.ensureAccountConnected();
     engine.cloudBots.startGridMaster(req.body ?? {});
     res.json({ cloudBots: engine.cloudBots.getSnapshot() });
   } catch (err: any) {
@@ -343,8 +497,18 @@ app.post('/api/cloud-bots/grid-master/stop', (_req, res) => {
   }
 });
 
-app.post('/api/cloud-bots/frequency/start', (req, res) => {
+app.post('/api/cloud-bots/grid-master/reset', (_req, res) => {
   try {
+    engine.cloudBots.resetGridMaster();
+    res.json({ cloudBots: engine.cloudBots.getSnapshot() });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to reset Grid Master session.' });
+  }
+});
+
+app.post('/api/cloud-bots/frequency/start', async (req, res) => {
+  try {
+    await engine.ensureAccountConnected();
     engine.cloudBots.startFrequencyBot(req.body ?? {});
     res.json({ cloudBots: engine.cloudBots.getSnapshot() });
   } catch (err: any) {
@@ -361,8 +525,9 @@ app.post('/api/cloud-bots/frequency/stop', (_req, res) => {
   }
 });
 
-app.post('/api/cloud-bots/ai-scanner/start', (req, res) => {
+app.post('/api/cloud-bots/ai-scanner/start', async (req, res) => {
   try {
+    await engine.ensureAccountConnected();
     engine.cloudBots.startAiScanner(req.body ?? {});
     res.json({ cloudBots: engine.cloudBots.getSnapshot() });
   } catch (err: any) {
@@ -388,8 +553,18 @@ app.post('/api/cloud-bots/ai-scanner/clear-result', (_req, res) => {
   }
 });
 
-app.post('/api/cloud-bots/ai-hacker/start', (req, res) => {
+app.put('/api/cloud-bots/ai-hacker/config', (req, res) => {
   try {
+    engine.cloudBots.updateAiHackerConfig(req.body ?? {});
+    res.json({ cloudBots: engine.cloudBots.getSnapshot() });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to update AI Market Hacker config.' });
+  }
+});
+
+app.post('/api/cloud-bots/ai-hacker/start', async (req, res) => {
+  try {
+    await engine.ensureAccountConnected();
     engine.cloudBots.startAiHacker(req.body ?? {});
     res.json({ cloudBots: engine.cloudBots.getSnapshot() });
   } catch (err: any) {
@@ -403,6 +578,26 @@ app.post('/api/cloud-bots/ai-hacker/stop', (_req, res) => {
     res.json({ cloudBots: engine.cloudBots.getSnapshot() });
   } catch (err: any) {
     res.status(400).json({ error: err?.message || 'Failed to stop AI Market Hacker.' });
+  }
+});
+
+app.post('/api/cloud-bots/ai-hacker/reset', (_req, res) => {
+  try {
+    engine.cloudBots.resetAiHacker();
+    res.json({ cloudBots: engine.cloudBots.getSnapshot() });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to reset AI Market Hacker.' });
+  }
+});
+
+app.get('/favicon.ico', (_req, res) => {
+  const publicLogo = path.resolve(process.cwd(), 'public/logo.png');
+  const distLogo = path.resolve(process.cwd(), 'dist/logo.png');
+  const logoPath = fs.existsSync(publicLogo) ? publicLogo : distLogo;
+  if (fs.existsSync(logoPath)) {
+    res.type('image/png').sendFile(logoPath);
+  } else {
+    res.status(404).end();
   }
 });
 

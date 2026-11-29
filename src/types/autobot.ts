@@ -102,4 +102,5 @@ export interface AutoBotSignalQueueItem {
   barrier?: number;
   matchedPatternKey?: string;
   strategyName?: string | null;
+  isAllDifferTarget?: boolean;
 }

@@ -104,6 +104,10 @@ interface AutoBotMarketCardProps {
   streakThreshold: number;
   targetDigit: number;
   customPattern: string;
+  patternOuSwitchEnabled?: boolean;
+  patternOuDirection?: 'over' | 'under';
+  patternOuDigit?: number;
+  patternOuConsecutive?: number;
   percentageThreshold: number;
   isExactPercentage: boolean;
   priceDigitsInput: string;
@@ -133,6 +137,11 @@ export const AutoBotMarketCard: React.FC<AutoBotMarketCardProps> = ({
   contractType,
   streakMode,
   streakThreshold,
+  targetDigit,
+  patternOuSwitchEnabled,
+  patternOuDirection,
+  patternOuDigit,
+  patternOuConsecutive,
   percentageThreshold,
   isExactPercentage,
   accuStrategies,
@@ -460,6 +469,43 @@ export const AutoBotMarketCard: React.FC<AutoBotMarketCardProps> = ({
             </span>
             <span className="text-slate-300">
               Coldest D{data.coldDigit ?? '-'} · {history.length}t
+            </span>
+          </div>
+        ) : streakMode === 'pattern' && patternOuSwitchEnabled ? (
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-slate-400 flex items-center gap-1">
+              <Sparkles
+                size={10}
+                className={data.patternMatched ? 'text-[#00a79e]' : 'text-slate-500'}
+              />
+              {patternOuDirection === 'under'
+                ? `UNDER ${patternOuDigit ?? 8} (≥${patternOuDigit ?? 8}):`
+                : `OVER ${patternOuDigit ?? 1} (≤${patternOuDigit ?? 1}):`}
+            </span>
+            <span
+              className={
+                data.patternMatched ? 'text-[#00a79e] font-bold' : 'text-slate-300'
+              }
+            >
+              {data.streak}/{patternOuConsecutive ?? 5}
+            </span>
+          </div>
+        ) : streakMode === 'consecutive' &&
+          ['digitover', 'digitunder', 'over_under'].includes(contractType) ? (
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-slate-400 flex items-center gap-1">
+              <TrendingUp size={10} className="text-[#00a79e]" />
+              {contractType === 'digitunder' ||
+              (contractType === 'over_under' && patternOuDirection === 'under')
+                ? `Opp ≥${contractType === 'over_under' ? (patternOuDigit ?? 8) : targetDigit}:`
+                : `Opp ≤${contractType === 'over_under' ? (patternOuDigit ?? 1) : targetDigit}:`}
+            </span>
+            <span
+              className={
+                data.streak >= streakThreshold ? 'text-[#00a79e] font-bold' : 'text-slate-300'
+              }
+            >
+              {data.streak}/{streakThreshold}
             </span>
           </div>
         ) : (

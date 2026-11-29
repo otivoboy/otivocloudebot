@@ -13,6 +13,10 @@
     "ouSingleDigitMax": 6,
     "isEdmsEnabled": false,
     "ouPatternSelection": "over1",
+    "patternOuSwitchEnabled": false,
+    "patternOuDirection": "over",
+    "patternOuDigit": 1,
+    "patternOuConsecutive": 5,
     "analysisOppositeSignalEnabled": false,
     "isRecoveryStreakModeEnabled": false,
     "recoveryStreakMode": "consecutive",
@@ -21,6 +25,10 @@
     "recoveryAccumulatorGrowthRate": 2,
     "recoveryAccumulatorTakeProfit": 10,
     "recoveryOuPatternSelection": "over1",
+    "recoveryPatternOuSwitchEnabled": false,
+    "recoveryPatternOuDirection": "over",
+    "recoveryPatternOuDigit": 1,
+    "recoveryPatternOuConsecutive": 5,
     "recoveryPriceDigitsInput": ".01, .1780, .392",
     "recoveryCustomPattern": "686",
     "recoveryStreakThreshold": 4,
@@ -63,6 +71,7 @@
     "pmfFollowerLen": 2,
     "tradeDuration": 2,
     "isRandomTicks": false,
+    "tradeOnEveryTick": false,
     "accumulatorGrowthRate": 2,
     "accumulatorTakeProfit": 10,
     "accuStrategies": {
@@ -92,6 +101,8 @@
     "patternRotationalMode": false,
     "patternRecoveryMode": true,
     "isContinuousTrading": false,
+    "continuousTradingOnLoss": false,
+    "recoverOnLastLostDigit": true,
     "alternateMarketRecovery": true,
     "checkedMarkets": [
       "1HZ10V",
@@ -128,27 +139,36 @@
     "autoRestartAfterTp": false,
     "autoRestartMaxTp": 50,
     "alarms": [],
-    "isAlarmSchedulerEnabled": true
+    "isAlarmSchedulerEnabled": true,
+    "timezoneOffsetMinutes": 0
   },
-  "cumulativeProfit": 0,
+  "cumulativeProfit": 2,
   "gridConfig": {
     "markets": [
-      "R_100"
+      "1HZ10V",
+      "R_50"
     ],
-    "strategyMode": "over1_under8",
+    "strategyMode": "pattern_consecutive",
+    "patternDirection": "over",
+    "patternBarrier": 1,
+    "consecutiveCount": 5,
     "stake": 1,
-    "martingale": 2,
+    "martingale": 2.1,
     "duration": 1,
     "tp": 5,
     "sl": 15,
     "useVirtual": false,
-    "virtualLossTarget": 1
+    "virtualLossTarget": 1,
+    "continuousRealOnLoss": false,
+    "autoRestartAfterTp": false,
+    "autoRestartMaxTp": 50
   },
+  "gridCumulativeProfit": 0,
   "freqConfig": {
-    "symbol": "R_50",
+    "symbol": "1HZ10V",
     "analysisWindow": 1000,
-    "stake": 1,
-    "autoStakeEnabled": false,
+    "stake": 102.28,
+    "autoStakeEnabled": true,
     "autoStakePct": 1,
     "martingale": 2,
     "targetPct": 10,
@@ -164,7 +184,7 @@
     "filterDigits": "0",
     "filterCompareMode": "higher",
     "smartRecoveryEnabled": false,
-    "circleModeEnabled": false,
+    "circleModeEnabled": true,
     "circleType": "green",
     "recoveryCircleType": "green",
     "predictionDigit": 5,
@@ -198,6 +218,65 @@
     "autoRestartWin": false,
     "sameMarketRecovery": false,
     "continuousSameMarket": false,
-    "recoveryContract": "DIGITOVER"
+    "recoveryContract": "DIGITOVER",
+    "autoRestartAfterTp": false,
+    "autoRestartMaxTp": 50
+  },
+  "hackerCumulativeProfit": 0,
+  "runtime": {
+    "autoBotRunning": false,
+    "gridRunning": false,
+    "freqRunning": false,
+    "scannerRunning": false,
+    "hackerRunning": false,
+    "autoBot": {
+      "wins": 0,
+      "losses": 0,
+      "consecLosses": 0,
+      "virtualWins": 0,
+      "virtualLosses": 0,
+      "consecVirtualLosses": 0,
+      "sessionProfit": 0,
+      "currentStake": 1,
+      "isCurrentTradeReal": true
+    },
+    "grid": {
+      "wins": 0,
+      "losses": 0,
+      "virtualWins": 0,
+      "virtualLosses": 0,
+      "profit": 0,
+      "cumulativeProfit": 0,
+      "currentStake": 1
+    },
+    "freq": {
+      "symbol": "1HZ10V",
+      "wins": 0,
+      "losses": 0,
+      "virtualWins": 0,
+      "virtualLosses": 0,
+      "sessionProfit": 0,
+      "currentStake": 1
+    },
+    "scanner": {
+      "symbol": "R_50",
+      "digit": 5,
+      "wins": 0,
+      "losses": 0,
+      "sessionProfit": 0,
+      "currentStake": 1
+    },
+    "hacker": {
+      "tradesCount": 0,
+      "winsCount": 0,
+      "lossesCount": 0,
+      "virtualStats": {
+        "wins": 0,
+        "losses": 0
+      },
+      "sessionProfit": 0,
+      "cumulativeProfit": 0,
+      "currentStake": 0.5
+    }
   }
 }

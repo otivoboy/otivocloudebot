@@ -113,7 +113,7 @@ export const StrategiesView: React.FC<StrategiesViewProps> = ({
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
                             <span>{marketName(cfg.market)}</span>
                             <span>·</span>
-                            <span>{cfg.exec === 'fast' ? 'Fast' : 'Normal'}</span>
+                            <span>{cfg.everyTick ? 'Every Tick (1t)' : cfg.exec === 'fast' ? 'Fast' : 'Normal'}</span>
                             <span>·</span>
                             <span className="inline-flex items-center gap-1.5">
                               {cfg.types.map((t, i) => (
