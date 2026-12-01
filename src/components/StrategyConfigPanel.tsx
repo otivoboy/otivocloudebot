@@ -725,7 +725,7 @@ export const StrategyConfigPanel: React.FC<StrategyConfigPanelProps> = ({
             <p className="mt-1.5 text-[11px] text-slate-400 leading-relaxed">
               {isDualSync
                 ? 'Dual Synchronization settles both legs each cycle before applying per-leg Martingale.'
-                : 'Purchases a 1-tick contract on every incoming tick without waiting for previous contracts to close. Uses immediate 1-tick evaluation (digit match/differs & rise/fall ticks) to trigger next-trade Martingale.'}
+                : 'Executes 1-tick contracts gently 1-by-1 on incoming ticks using direct fast purchase, settling each contract before dispatching the next so Martingale and recovery always reset cleanly to base stake on a win.'}
             </p>
           </div>
         </div>

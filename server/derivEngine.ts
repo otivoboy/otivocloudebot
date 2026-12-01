@@ -49,7 +49,9 @@ import {
   normalizeFixedMartStakes,
   roundStake,
 } from '../src/lib/fixedMartingale.ts';
+import { reconcileTerminalEveryTickRealSettlement } from '../src/lib/terminalEveryTick.ts';
 import { CloudBotsManager } from './cloudBots.ts';
+import { TpTBotEngine } from './tptEngine.ts';
 
 const DEFAULT_WS_APP_ID = '1089';
 const PAT_API_URL = 'https://api.derivws.com/trading/v1/options';
@@ -504,6 +506,7 @@ export class DerivBotEngine {
   private pingInterval: NodeJS.Timeout | null = null;
   private lastContractActivityAt = 0;
   public readonly cloudBots: CloudBotsManager;
+  public readonly tpt: TpTBotEngine;
 
   constructor() {
     this.loadStrategies();
@@ -522,6 +525,18 @@ export class DerivBotEngine {
       addLog: (level, message) => this.addLog(level, message),
       isFastExecution: () => this.isFastExecution(),
       getLastContractActivityAt: () => this.lastContractActivityAt,
+    });
+    this.tpt = new TpTBotEngine({
+      onStateChange: (snapshot) => this.emit('tpt_state', snapshot),
+      getHostCredentials: () =>
+        this.credentials?.token
+          ? {
+              token: this.credentials.token,
+              authMode: this.credentials.authMode,
+              accountId: this.credentials.accountId,
+              appId: this.credentials.appId,
+            }
+          : null,
     });
     this.startTickStream(this.tickMarket).catch(() => {});
     this.restorePersistedConnection().catch(() => {});
@@ -652,6 +667,7 @@ export class DerivBotEngine {
       multiTicks: this.multiTicks,
       positions: Array.from(this.positions.values()),
       cloudBots: this.cloudBots.getSnapshot(),
+      tptState: this.tpt.getSnapshot(),
     };
   }
 
@@ -1277,6 +1293,8 @@ export class DerivBotEngine {
       await this.connectVirtualToken({ token: params.virtualToken.trim() }).catch(() => {});
     }
 
+    this.tpt.syncFromHostAccount().catch(() => {});
+
     return info;
   }
 
@@ -1664,6 +1682,7 @@ export class DerivBotEngine {
     this.subscribedPositionIds.clear();
     this.cfCache.clear();
     this.clearConnectionFromDisk();
+    this.tpt.clearSyncedAccount().catch(() => {});
     this.emit('account', null);
     this.emit('positions', []);
     this.addLog('info', 'Account disconnected and token cleared from memory.');
@@ -2915,7 +2934,7 @@ export class DerivBotEngine {
       profit?: number,
       sellInfo?: { isValidToSell: boolean; sellPrice?: number }
     ) => void,
-    opts?: { forceDirectBuy?: boolean }
+    opts?: { forceDirectBuy?: boolean; everyTick?: boolean }
   ): Promise<{
     profit: number;
     contractIds: string[];
@@ -2962,7 +2981,7 @@ export class DerivBotEngine {
       profit?: number,
       sellInfo?: { isValidToSell: boolean; sellPrice?: number }
     ) => void,
-    opts?: { forceDirectBuy?: boolean }
+    opts?: { forceDirectBuy?: boolean; everyTick?: boolean }
   ): Promise<{
     profit: number;
     legs: number[];
@@ -3094,6 +3113,7 @@ export class DerivBotEngine {
       preUnsub();
       const settled = await this.waitSettled(conn, cids, ensureConn, onEntrySpot, {
         bufferedPocs,
+        everyTick: opts?.everyTick,
       });
       if (errs.length > 0) {
         const partial = cids.reduce((acc, c) => acc + (settled.profits[c] ?? 0), 0);
@@ -3265,9 +3285,18 @@ export class DerivBotEngine {
     contractIds: string[];
     sold: Array<{ contractId: string; soldFor: number }>;
   }> {
+    const trimmedId = contractId?.trim();
+    if (trimmedId && this.tpt.hasOpenContract(trimmedId)) {
+      const res = await this.tpt.sellContract(trimmedId);
+      return {
+        contractIds: [res.contractId],
+        sold: [res],
+      };
+    }
+
     const conn = this.accountConn?.isOpen() ? this.accountConn : await this.ensureAccountConn();
-    const targetIds: string[] = contractId?.trim()
-      ? [contractId.trim()]
+    const targetIds: string[] = trimmedId
+      ? [trimmedId]
       : Array.from(this.activeTradesMap.values())
           .flatMap((t) => t.contractIds)
           .filter((id) => id && id !== 'PENDING');
@@ -3577,16 +3606,13 @@ export class DerivBotEngine {
     let inRecovery = false;
     let vloss = 0;
     let inRealPhase = !s.virtual;
-    let realPhaseEpoch = inRealPhase ? 1 : 0;
-    let realOpenedInEpoch = 0;
-    let awaitingRealWinConfirm = false;
-    let lastDispatchedPhase: 'none' | 'virtual' | 'real' = 'none';
+    let inFlightReal = false;
+    let inFlightVirtual = false;
     let total = 0;
     let seq = 0;
     let stoppedReason = 'Stopped by user';
     let tpSlTriggered = false;
     let fatalError: Error | null = null;
-    let lastTickLossAtMs = 0;
 
     const ensureAccountConn = () => this.ensureAccountConn();
 
@@ -3616,19 +3642,15 @@ export class DerivBotEngine {
     } else if (s.virtual) {
       s.virtual = false;
       inRealPhase = true;
-      realPhaseEpoch = 1;
     }
 
     const inFlightRealTrades = new Set<Promise<void>>();
     const inFlightVirtualTrades = new Set<Promise<void>>();
-    const maxConcurrentReal = 8;
-    const maxConcurrentVirtual = 6;
     const switchMode = s.marketSwitchMode ?? 'off';
     const marketPool = this.buildMarketPool(s);
     const useMultiStream = switchMode !== 'off' && marketPool.length > 1;
     let marketIdx = 0;
     let activeMarket = marketPool[0] || s.market;
-    let lastLossSwitchAtMs = 0;
 
     const lastTickByMarket: Record<string, TickPoint> = {};
     if (this.ticks.length > 0) {
@@ -3642,12 +3664,6 @@ export class DerivBotEngine {
     }
     const lastProcessedByMarket: Record<string, { epoch: number; quote: number }> = {};
 
-    let lastEvalMeta: {
-      market: string;
-      type: TradeType;
-      param: string | number | null;
-      dualOuPredictions?: { over: number; under: number };
-    } | null = null;
     let pendingLiveVirtual: {
       market: string;
       type: TradeType;
@@ -3742,6 +3758,7 @@ export class DerivBotEngine {
         ...this.session,
         virtualTrades: this.session.virtualTrades + 1,
         virtualWins: this.session.virtualWins + (evalWon ? 1 : 0),
+        virtualLossesStreak: vLossCountAfter,
       };
       this.emit('trade', record);
       this.emit('session', this.session);
@@ -3771,13 +3788,15 @@ export class DerivBotEngine {
         param: string | number | null,
         tradeStake: number,
         tradeStep: number,
-        tradeRealEpoch: number,
         evalDirection?: 'rise' | 'fall' | 'flat',
         evalReason?: string,
         execSettings: BotSettings = s,
         strategyName: string | null = null,
         isRecoveryTrade: boolean = false
       ) => {
+        if (inFlightReal || this.stopRequested || tpSlTriggered) return;
+        inFlightReal = true;
+
         const activeId = crypto.randomUUID();
         const boundSettings: BotSettings =
           execSettings.market === tradeMarket ? execSettings : { ...execSettings, market: tradeMarket };
@@ -3852,7 +3871,7 @@ export class DerivBotEngine {
                 ensureAccountConn,
                 handlePurchased,
                 handleEntrySpot,
-                { forceDirectBuy: true }
+                { forceDirectBuy: true, everyTick: true }
               );
               profit = res.profit;
               legs = res.legs;
@@ -3872,7 +3891,7 @@ export class DerivBotEngine {
                 ensureAccountConn,
                 handlePurchased,
                 handleEntrySpot,
-                { forceDirectBuy: true }
+                { forceDirectBuy: true, everyTick: true }
               );
               profit = res.profit;
               contractIds = res.contractIds;
@@ -3915,6 +3934,71 @@ export class DerivBotEngine {
 
             this.trades = [record, ...this.trades].slice(0, 500);
             this.removeActiveTrade(activeId);
+
+            this.addLog(
+              won ? 'win' : 'loss',
+              `#${this.session.realTrades + 1} [1t] ${label} (stake ${tradeStake}${tradeStep > 0 ? ` · M${tradeStep}` : ''}) · ${won ? 'WIN' : 'LOSS'} ${profit >= 0 ? '+' : ''}${profit.toFixed(2)} ${currency} · P/L ${total >= 0 ? '+' : ''}${total.toFixed(2)}`
+            );
+
+            // Authoritatively reconcile stake, Martingale step, recovery, hybrid rotation, virtual phase, and market switch
+            const rec = reconcileTerminalEveryTickRealSettlement({
+              won,
+              baseStake: base,
+              currentStake: stake,
+              currentStep: step,
+              martEnabled: s.mart,
+              martMultiplier: s.mult,
+              maxMartStake: MAX_MART_STAKE,
+              fixedMartEnabled: isFixedMart,
+              fixedMartStakes: fixedStakes,
+              fixedMinStake,
+              virtualEnabled: s.virtual,
+              continuousRealAfterVirtual: s.cont,
+              inRecovery,
+              recoveryEnabled: Boolean(s.recoveryEnabled),
+              typesCount: s.types.length,
+              currentTypeIndex: idx,
+              switchMode,
+            });
+
+            step = rec.nextStep;
+            stake = rec.nextStake;
+            inRecovery = rec.nextInRecovery;
+            idx = rec.nextTypeIndex;
+            inRealPhase = rec.nextInRealPhase;
+            if (rec.nextVirtualLosses !== null) {
+              vloss = rec.nextVirtualLosses;
+            }
+
+            if (rec.recoveryCleared) {
+              this.addLog('info', 'Real win confirmed — Recovery Contract cleared; returning to primary strategy.');
+            } else if (won && tradeStep > 0) {
+              this.addLog('info', `Real win confirmed — Martingale reset to base stake (${base}).`);
+            }
+            if (rec.recoveryActivated) {
+              this.addLog(
+                'warn',
+                `Real loss — Recovery Contract (${s.recoveryType ?? 'Over'}) active until a real win.`
+              );
+            }
+            if (rec.hybridRotated) {
+              this.addLog('info', `Real loss — switching hybrid type to ${s.types[idx]}.`);
+            }
+            if (rec.fixedCapped) {
+              this.addLog('warn', 'Fixed Martingale sequence completed; stake reset to Item #1.');
+            } else if (rec.martCapped) {
+              this.addLog('warn', 'Martingale safety cap reached; stake reset to base.');
+            }
+            if (s.virtual && won) {
+              this.addLog('info', 'Real win confirmed — returning to virtual tick phase.');
+            } else if (s.virtual && !won && !s.cont) {
+              this.addLog('info', 'Returning to virtual tick phase.');
+            }
+
+            if (rec.shouldAdvanceMarket && rec.advanceMarketReason) {
+              advanceMarket(rec.advanceMarketReason);
+            }
+
             this.session = {
               ...this.session,
               contractStage:
@@ -3925,174 +4009,17 @@ export class DerivBotEngine {
               totalStake: Number((this.session.totalStake + effectiveStake).toFixed(2)),
               totalPayout: Number((this.session.totalPayout + payout).toFixed(2)),
               totalProfit: total,
+              martingaleStep: step,
+              currentStake: stake,
+              activeTypeIndex: idx,
+              inRecovery,
+              recoveryType: inRecovery ? (s.recoveryType ?? 'Over') : null,
+              inRealPhase,
+              virtualLossesStreak: vloss,
+              activeMarket,
             };
             this.emit('trade', record);
             this.emit('session', this.session);
-
-            this.addLog(
-              won ? 'win' : 'loss',
-              `#${this.session.realTrades} [1t] ${label} (stake ${tradeStake}${tradeStep > 0 ? ` · M${tradeStep}` : ''}) · ${won ? 'WIN' : 'LOSS'} ${profit >= 0 ? '+' : ''}${profit.toFixed(2)} ${currency} · P/L ${total >= 0 ? '+' : ''}${total.toFixed(2)}`
-            );
-
-            if (won) {
-              if (inRecovery) {
-                inRecovery = false;
-                this.session = { ...this.session, inRecovery: false, recoveryType: null };
-                this.emit('session', this.session);
-                this.addLog('info', 'Real win confirmed — Recovery Contract cleared; returning to primary strategy.');
-              }
-            } else if (s.recoveryEnabled && !inRecovery) {
-              inRecovery = true;
-              this.session = {
-                ...this.session,
-                inRecovery: true,
-                recoveryType: s.recoveryType ?? 'Over',
-              };
-              this.emit('session', this.session);
-              this.addLog(
-                'warn',
-                `Real loss — Recovery Contract (${s.recoveryType ?? 'Over'}) active until a real win.`
-              );
-            }
-
-            if (!won && switchMode === 'on_loss' && Date.now() - lastLossSwitchAtMs > 1500) {
-              lastLossSwitchAtMs = Date.now();
-              advanceMarket('after loss');
-            }
-
-            // Martingale / Phase reconciliation strictly scoped to active epoch & mode
-            if (s.virtual && !s.cont) {
-              // Single real entry per virtual trigger: settle Martingale for next trigger
-              if (won) {
-                if ((s.mart || isFixedMart) && step > 0) {
-                  step = 0;
-                  stake = base;
-                  this.session = {
-                    ...this.session,
-                    martingaleStep: step,
-                    currentStake: stake,
-                  };
-                  this.emit('session', this.session);
-                  this.addLog('info', 'Real win confirmed — Martingale reset to base stake.');
-                }
-              } else {
-                if (s.types.length > 1 && tradeRealEpoch === realPhaseEpoch) {
-                  idx = (idx + 1) % s.types.length;
-                  this.addLog('info', `Real loss — switching hybrid type to ${s.types[idx]}.`);
-                }
-                if ((s.mart || isFixedMart) && step === tradeStep) {
-                  if (isFixedMart) {
-                    const nextFixed = computeNextFixedMartStep(
-                      step,
-                      fixedStakes,
-                      false,
-                      fixedMinStake
-                    );
-                    step = nextFixed.step;
-                    stake = nextFixed.stake;
-                    if (nextFixed.capped) {
-                      this.addLog(
-                        'warn',
-                        'Fixed Martingale sequence completed; stake reset to Item #1.'
-                      );
-                    }
-                  } else {
-                    step += 1;
-                    const nextStake = Number((base * Math.pow(s.mult, step)).toFixed(2));
-                    if (nextStake > MAX_MART_STAKE) {
-                      step = 0;
-                      stake = base;
-                      this.addLog('warn', 'Martingale safety cap reached; stake reset to base.');
-                    } else {
-                      stake = nextStake;
-                    }
-                  }
-                  this.session = {
-                    ...this.session,
-                    martingaleStep: step,
-                    currentStake: stake,
-                  };
-                  this.emit('session', this.session);
-                }
-              }
-            } else {
-              // Non-virtual Every-Tick OR Virtual with Continuous Real Trades until Win
-              if (
-                !won &&
-                (s.mart || isFixedMart) &&
-                step === 0 &&
-                tradeRealEpoch === realPhaseEpoch &&
-                inRealPhase &&
-                Date.now() - lastTickLossAtMs > 2500
-              ) {
-                if (isFixedMart) {
-                  const nextFixed = computeNextFixedMartStep(0, fixedStakes, false, fixedMinStake);
-                  step = nextFixed.step;
-                  stake = nextFixed.stake;
-                } else {
-                  step = 1;
-                  const nextStake = Number((base * Math.pow(s.mult, step)).toFixed(2));
-                  stake = nextStake > MAX_MART_STAKE ? base : nextStake;
-                  if (nextStake > MAX_MART_STAKE) step = 0;
-                }
-                lastTickLossAtMs = Date.now();
-                this.session = {
-                  ...this.session,
-                  martingaleStep: step,
-                  currentStake: stake,
-                };
-                this.emit('session', this.session);
-              }
-
-              if (s.virtual && s.cont && inRealPhase && tradeRealEpoch === realPhaseEpoch) {
-                if (won) {
-                  awaitingRealWinConfirm = false;
-                  vloss = 0;
-                  inRealPhase = false;
-                  realOpenedInEpoch = 0;
-                  step = 0;
-                  stake = base;
-                  inRecovery = false;
-                  this.session = {
-                    ...this.session,
-                    inRealPhase: false,
-                    virtualLossesStreak: 0,
-                    martingaleStep: 0,
-                    currentStake: base,
-                    inRecovery: false,
-                    recoveryType: null,
-                  };
-                  this.emit('session', this.session);
-                  this.addLog('info', 'Real win confirmed — returning to virtual tick phase.');
-                } else if (awaitingRealWinConfirm) {
-                  awaitingRealWinConfirm = false;
-                  if ((s.mart || isFixedMart) && step === 0) {
-                    if (isFixedMart) {
-                      const nextFixed = computeNextFixedMartStep(
-                        0,
-                        fixedStakes,
-                        false,
-                        fixedMinStake
-                      );
-                      step = nextFixed.step;
-                      stake = nextFixed.stake;
-                    } else {
-                      step = 1;
-                      const nextStake = Number((base * Math.pow(s.mult, step)).toFixed(2));
-                      stake = nextStake > MAX_MART_STAKE ? base : nextStake;
-                      if (nextStake > MAX_MART_STAKE) step = 0;
-                    }
-                    lastTickLossAtMs = Date.now();
-                    this.session = {
-                      ...this.session,
-                      martingaleStep: step,
-                      currentStake: stake,
-                    };
-                    this.emit('session', this.session);
-                  }
-                }
-              }
-            }
 
             if (!tpSlTriggered && total >= s.tp) {
               tpSlTriggered = true;
@@ -4126,6 +4053,8 @@ export class DerivBotEngine {
             } else if (!this.stopRequested) {
               this.addLog('warn', `1-tick contract issue (${msg}); continuing tick stream.`);
             }
+          } finally {
+            inFlightReal = false;
           }
         })().finally(() => {
           inFlightRealTrades.delete(task);
@@ -4144,6 +4073,8 @@ export class DerivBotEngine {
         execSettings: BotSettings = s,
         strategyName: string | null = null
       ) => {
+        if (inFlightVirtual || inFlightReal || this.stopRequested || tpSlTriggered) return;
+
         const vStake = 0.35;
         const vTotalStake = DUAL_TYPES.includes(t) ? Number((vStake * 2).toFixed(2)) : vStake;
         const boundSettings: BotSettings =
@@ -4151,9 +4082,7 @@ export class DerivBotEngine {
         const label = this.makeLabel(boundSettings, t, param, { strategyName });
 
         if (useVirtualConn && this.hasVirtualToken()) {
-          if (inFlightVirtualTrades.size >= maxConcurrentVirtual) {
-            return;
-          }
+          inFlightVirtual = true;
           const vActiveId = crypto.randomUUID();
           const vBaseActive: ActiveTrade = {
             id: vActiveId,
@@ -4215,7 +4144,7 @@ export class DerivBotEngine {
                     () => this.ensureVirtualConn(),
                     handleVirtualPurchased,
                     handleVirtualEntrySpot,
-                    { forceDirectBuy: true }
+                    { forceDirectBuy: true, everyTick: true }
                   )
                 : await this.executeSingleContract(
                     vConn,
@@ -4229,11 +4158,12 @@ export class DerivBotEngine {
                     () => this.ensureVirtualConn(),
                     handleVirtualPurchased,
                     handleVirtualEntrySpot,
-                    { forceDirectBuy: true }
+                    { forceDirectBuy: true, everyTick: true }
                   );
               const vWon = res.profit > 0;
               const vPayout = vWon ? Number((vTotalStake + res.profit).toFixed(2)) : 0;
               const activeSnapshot = this.activeTradesMap.get(vActiveId);
+              vloss = vWon ? 0 : vloss + 1;
               seq += 1;
               const record: TradeRecord = {
                 id: vActiveId,
@@ -4262,17 +4192,31 @@ export class DerivBotEngine {
               };
               this.removeActiveTrade(vActiveId);
               this.trades = [record, ...this.trades].slice(0, 500);
+              const reachedTarget = !vWon && vloss >= s.vneed;
+              if (reachedTarget) {
+                inRealPhase = true;
+              }
               this.session = {
                 ...this.session,
                 virtualTrades: this.session.virtualTrades + 1,
                 virtualWins: this.session.virtualWins + (vWon ? 1 : 0),
+                virtualLossesStreak: vloss,
+                inRealPhase,
               };
               this.emit('trade', record);
               this.emit('session', this.session);
               this.addLog(
                 vWon ? 'win' : 'loss',
-                `V#${this.session.virtualTrades} [1t] ${label} · ${vWon ? 'WIN' : 'LOSS'} ${res.profit >= 0 ? '+' : ''}${res.profit.toFixed(2)} ${virtualCurrency}`
+                `V#${this.session.virtualTrades} [1t] ${label} · ${vWon ? 'WIN' : 'LOSS'} ${res.profit >= 0 ? '+' : ''}${res.profit.toFixed(2)} ${virtualCurrency} · Virtual losses ${vloss}/${s.vneed}`
               );
+              if (reachedTarget) {
+                this.addLog(
+                  'warn',
+                  `Virtual loss target (${s.vneed}) reached. Firing REAL 1-tick ${s.cont ? 'trades' : 'trade'} (stake ${stake}${step > 0 ? ` · M${step}` : ''}).`
+                );
+              } else if (switchMode === 'on_trade') {
+                advanceMarket('every trade');
+              }
             } catch (err: any) {
               this.removeActiveTrade(vActiveId);
               const msg = String(err?.message || '');
@@ -4285,6 +4229,8 @@ export class DerivBotEngine {
                   );
                 }
               }
+            } finally {
+              inFlightVirtual = false;
             }
           })().finally(() => {
             inFlightVirtualTrades.delete(task);
@@ -4315,26 +4261,21 @@ export class DerivBotEngine {
         const prevTickForMarket = lastTickByMarket[tickSym] ?? null;
         lastTickByMarket[tickSym] = pt;
 
-        // Update open active trades belonging to tickSym
+        // Update live spot/outcome preview on the active trade belonging to tickSym
         if (this.activeTradesMap.size > 0) {
           let updatedAny = false;
           for (const [id, activeItem] of this.activeTradesMap.entries()) {
             if (activeItem.market !== tickSym) continue;
             const dt = activeItem.contractType as 'Differs' | 'Match' | 'Over' | 'Under';
-            const itemParam =
-              lastEvalMeta &&
-              lastEvalMeta.market === tickSym &&
-              activeItem.contractType === lastEvalMeta.type
-                ? lastEvalMeta.param
-                : DIGIT_TYPES.includes(activeItem.contractType)
-                ? s.digits[dt] ?? null
-                : null;
+            const itemParam = DIGIT_TYPES.includes(activeItem.contractType)
+              ? s.digits[dt] ?? null
+              : null;
             const itemEval = this.evaluateEveryTickOutcome(
               activeItem.contractType,
               itemParam,
               prevTickForMarket,
               pt,
-              lastEvalMeta?.dualOuPredictions ?? s.dualOuPredictions
+              s.dualOuPredictions
             );
             this.activeTradesMap.set(id, {
               ...activeItem,
@@ -4350,7 +4291,7 @@ export class DerivBotEngine {
           }
         }
 
-        // Settle virtual tick if this tick belongs to pendingLiveVirtual's market
+        // Settle live-tick virtual trade if it belongs to tickSym
         if (s.virtual && !inRealPhase && pendingLiveVirtual && pendingLiveVirtual.market === tickSym) {
           const vEval = this.evaluateEveryTickOutcome(
             pendingLiveVirtual.type,
@@ -4371,99 +4312,38 @@ export class DerivBotEngine {
           pendingLiveVirtual = null;
           if (vloss >= s.vneed) {
             inRealPhase = true;
-            awaitingRealWinConfirm = false;
-            realPhaseEpoch += 1;
-            realOpenedInEpoch = 0;
             this.addLog(
               'warn',
               `Virtual loss target (${s.vneed}) reached on tick (${vEval.reason}). Firing REAL 1-tick ${s.cont ? 'trades' : 'trade'} (stake ${stake}${step > 0 ? ` · M${step}` : ''}).`
             );
+          } else if (switchMode === 'on_trade') {
+            advanceMarket('every trade');
           }
         }
 
-        // Evaluate last real dispatch tick outcome if this tick belongs to that market
-        let currentEvalForDisplay: {
-          won: boolean;
-          direction: 'rise' | 'fall' | 'flat';
-          reason: string;
-        } | null = null;
-        if (lastEvalMeta && lastEvalMeta.market === tickSym) {
-          const tickEval = this.evaluateEveryTickOutcome(
-            lastEvalMeta.type,
-            lastEvalMeta.param,
-            prevTickForMarket,
-            pt,
-            lastEvalMeta.dualOuPredictions ?? s.dualOuPredictions
-          );
-          currentEvalForDisplay = tickEval;
-
-          if (lastDispatchedPhase === 'real' && realOpenedInEpoch > 0 && (!s.virtual || inRealPhase)) {
-            if (!tickEval.won) {
-              awaitingRealWinConfirm = false;
-              lastTickLossAtMs = Date.now();
-              if (s.recoveryEnabled && !inRecovery) {
-                inRecovery = true;
-              }
-              if (s.types.length > 1) {
-                idx = (idx + 1) % s.types.length;
-                this.addLog(
-                  'info',
-                  `Tick loss (${tickEval.reason}) — rotating hybrid type to ${s.types[idx]}.`
-                );
-              }
-              if (isFixedMart) {
-                const nextFixed = computeNextFixedMartStep(step, fixedStakes, false, fixedMinStake);
-                step = nextFixed.step;
-                stake = nextFixed.stake;
-                if (nextFixed.capped) {
-                  this.addLog(
-                    'warn',
-                    'Fixed Martingale sequence completed; stake reset to Item #1.'
-                  );
-                }
-              } else if (s.mart) {
-                step += 1;
-                const nextStake = Number((base * Math.pow(s.mult, step)).toFixed(2));
-                if (nextStake > MAX_MART_STAKE) {
-                  step = 0;
-                  stake = base;
-                  this.addLog('warn', 'Martingale safety cap reached; stake reset to base.');
-                } else {
-                  stake = nextStake;
-                }
-              }
-              if (switchMode === 'on_loss' && Date.now() - lastLossSwitchAtMs > 1200) {
-                lastLossSwitchAtMs = Date.now();
-                advanceMarket('after loss');
-              }
-            } else {
-              if ((s.mart || isFixedMart) && step > 0) {
-                step = 0;
-                stake = base;
-              }
-              if (inRecovery && !(s.virtual && s.cont)) {
-                inRecovery = false;
-              }
-              if (s.virtual && s.cont && inFlightRealTrades.size > 0) {
-                awaitingRealWinConfirm = true;
-              }
-            }
-          }
-          lastEvalMeta = null;
-        }
-
-        // Only open new trades when tick matches current activeMarket
+        // Only open trades when tick matches current activeMarket
         if (tickSym !== activeMarket) return;
 
-        if (!currentEvalForDisplay) {
-          const previewType = s.types[idx];
-          currentEvalForDisplay = this.evaluateEveryTickOutcome(
-            previewType,
-            this.pickParam(s, previewType),
-            prevTickForMarket,
-            pt,
-            s.dualOuPredictions
-          );
+        const previewEval = this.evaluateEveryTickOutcome(
+          s.types[idx],
+          this.pickParam(s, s.types[idx]),
+          prevTickForMarket,
+          pt,
+          s.dualOuPredictions
+        );
+
+        // Gentle 1-by-1 guard: while a contract is settling on Deriv, keep live tick info fresh without overlapping
+        if (inFlightReal || inFlightVirtual) {
+          this.session = {
+            ...this.session,
+            lastTickId: `${pt.epoch}-${Date.now()}`,
+            lastTickWon: previewEval.won,
+            lastTickReason: previewEval.reason,
+            lastTickDirection: previewEval.direction,
+            lastTickDigit: pt.lastDigit,
+          };
+          this.emit('session', this.session);
+          return;
         }
 
         const willExecuteReal = !s.virtual || inRealPhase;
@@ -4477,102 +4357,102 @@ export class DerivBotEngine {
         const nextType = resolved.effectiveType;
         const nextParam = resolved.param;
 
-        this.session = {
-          ...this.session,
-          contractStage: 'PURCHASE_SENT',
-          activeTypeIndex: idx,
-          activeType: nextType,
-          currentTicks: 1,
-          currentStake: stake,
-          martingaleStep: step,
-          virtualLossesStreak: vloss,
-          inRealPhase: willExecuteReal,
-          everyTick: true,
-          lastTickId: `${pt.epoch}-${Date.now()}`,
-          lastTickWon: currentEvalForDisplay.won,
-          lastTickReason: currentEvalForDisplay.reason,
-          lastTickDirection: currentEvalForDisplay.direction,
-          lastTickDigit: pt.lastDigit,
-          inRecovery: useRecoveryNext,
-          recoveryType: useRecoveryNext ? nextType : null,
-          activeAnalysisStrategy: resolved.analysisStrategy,
-          activeMarket,
-        };
-        this.emit('session', this.session);
+        const displayEval =
+          nextType === s.types[idx]
+            ? previewEval
+            : this.evaluateEveryTickOutcome(
+                nextType,
+                nextParam,
+                prevTickForMarket,
+                pt,
+                resolved.effectiveSettings.dualOuPredictions
+              );
 
         if (this.stopRequested || tpSlTriggered) return;
 
         if (willExecuteReal) {
           if (s.analysisStreamEnabled && s.analysisSignalGate && resolved.analysisSignal !== 'ENTER') {
+            this.session = {
+              ...this.session,
+              lastTickId: `${pt.epoch}-${Date.now()}`,
+              lastTickWon: displayEval.won,
+              lastTickReason: displayEval.reason,
+              lastTickDirection: displayEval.direction,
+              lastTickDigit: pt.lastDigit,
+            };
+            this.emit('session', this.session);
             return;
           }
-          if (awaitingRealWinConfirm && inFlightRealTrades.size > 0) {
-            return;
-          }
-          if (inFlightRealTrades.size >= maxConcurrentReal) {
-            return;
-          }
-          const dispatchMarket = activeMarket;
-          lastEvalMeta = {
-            market: dispatchMarket,
-            type: nextType,
-            param: nextParam,
-            dualOuPredictions: resolved.effectiveSettings.dualOuPredictions,
+
+          this.session = {
+            ...this.session,
+            contractStage: 'PURCHASE_SENT',
+            activeTypeIndex: idx,
+            activeType: nextType,
+            currentTicks: 1,
+            currentStake: stake,
+            martingaleStep: step,
+            virtualLossesStreak: vloss,
+            inRealPhase: true,
+            everyTick: true,
+            lastTickId: `${pt.epoch}-${Date.now()}`,
+            lastTickWon: displayEval.won,
+            lastTickReason: displayEval.reason,
+            lastTickDirection: displayEval.direction,
+            lastTickDigit: pt.lastDigit,
+            inRecovery: useRecoveryNext,
+            recoveryType: useRecoveryNext ? nextType : null,
+            activeAnalysisStrategy: resolved.analysisStrategy,
+            activeMarket,
           };
-          const tradeRealEpoch = realPhaseEpoch;
-          realOpenedInEpoch += 1;
-          lastDispatchedPhase = 'real';
+          this.emit('session', this.session);
+
           dispatchRealTickTrade(
-            dispatchMarket,
+            activeMarket,
             nextType,
             nextParam,
             stake,
             step,
-            tradeRealEpoch,
-            currentEvalForDisplay.direction,
-            currentEvalForDisplay.reason,
+            displayEval.direction,
+            displayEval.reason,
             resolved.effectiveSettings,
             resolved.analysisStrategy,
             useRecoveryNext
           );
-
-          if (switchMode === 'on_trade') {
-            advanceMarket('every trade');
-          }
-
-          // When continuous real trades is OFF, return straight to virtual phase after this single triggered trade
-          if (s.virtual && !s.cont) {
-            inRealPhase = false;
-            vloss = 0;
-            realOpenedInEpoch = 0;
-            this.session = {
-              ...this.session,
-              inRealPhase: false,
-              virtualLossesStreak: 0,
-            };
-            this.emit('session', this.session);
-          }
         } else {
-          const dispatchMarket = activeMarket;
-          lastEvalMeta = {
-            market: dispatchMarket,
-            type: nextType,
-            param: nextParam,
-            dualOuPredictions: resolved.effectiveSettings.dualOuPredictions,
+          this.session = {
+            ...this.session,
+            activeTypeIndex: idx,
+            activeType: nextType,
+            currentTicks: 1,
+            currentStake: stake,
+            martingaleStep: step,
+            virtualLossesStreak: vloss,
+            inRealPhase: false,
+            everyTick: true,
+            lastTickId: `${pt.epoch}-${Date.now()}`,
+            lastTickWon: displayEval.won,
+            lastTickReason: displayEval.reason,
+            lastTickDirection: displayEval.direction,
+            lastTickDigit: pt.lastDigit,
+            inRecovery: false,
+            recoveryType: null,
+            activeAnalysisStrategy: resolved.analysisStrategy,
+            activeMarket,
           };
-          lastDispatchedPhase = 'virtual';
-          dispatchVirtualTickTrade(
-            dispatchMarket,
-            nextType,
-            nextParam,
-            pt.quote,
-            currentEvalForDisplay.direction,
-            currentEvalForDisplay.reason,
-            resolved.effectiveSettings,
-            resolved.analysisStrategy
-          );
-          if (switchMode === 'on_trade') {
-            advanceMarket('every trade');
+          this.emit('session', this.session);
+
+          if (!pendingLiveVirtual) {
+            dispatchVirtualTickTrade(
+              activeMarket,
+              nextType,
+              nextParam,
+              pt.quote,
+              displayEval.direction,
+              displayEval.reason,
+              resolved.effectiveSettings,
+              resolved.analysisStrategy
+            );
           }
         }
       };

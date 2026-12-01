@@ -26,6 +26,7 @@ import {
 import { resolveDualHlBarriers } from '../lib/dualHlBarriers';
 import { formatDualOuShortLabel } from '../lib/dualOuPredictions';
 import { getInitialStakeForSettings, normalizeFixedMartStakes } from '../lib/fixedMartingale';
+import { TPT_MARKET_DECIMALS, TPT_MARKETS } from '../lib/tptEngineLogic';
 import { ContractIcon, MarketLogo } from './ContractIcons';
 
 export type RunPanelTab = 'summary' | 'transactions' | 'journal';
@@ -86,6 +87,7 @@ const SPOT_DECIMALS: Record<string, number> = {
   ...Object.fromEntries(MT5_SYMBOLS.map((m) => [m.symbol, m.decimals])),
   ...Object.fromEntries(AUTOBOT_MARKETS.map((m) => [m.symbol, m.decimals])),
   ...Object.fromEntries(MARKETS.map((m) => [m.symbol, m.decimals])),
+  ...TPT_MARKET_DECIMALS,
 };
 
 function formatSpot(spot: number | undefined | null, market: string): string {
@@ -283,7 +285,9 @@ export const RunPanel: React.FC<RunPanelProps> = ({
       ? session.activeMarket
       : settings.market;
   const activeMarketLabel =
-    MARKETS.find((m) => m.symbol === activeMarketSymbol)?.label ?? activeMarketSymbol;
+    MARKETS.find((m) => m.symbol === activeMarketSymbol)?.label ??
+    TPT_MARKETS.find((m) => m.symbol === activeMarketSymbol)?.label ??
+    activeMarketSymbol;
 
   const handleDownloadTransactions = () => {
     if (trades.length === 0) return;

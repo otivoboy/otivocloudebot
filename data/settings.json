@@ -1,11 +1,11 @@
 {
   "market": "1HZ100V",
   "exec": "normal",
-  "everyTick": false,
-  "mode": "dual_sync",
+  "everyTick": true,
+  "mode": "single",
   "dualSyncPair": "only_ups_downs",
   "types": [
-    "Dual Only Ups/Downs"
+    "Over"
   ],
   "digits": {
     "Over": 4,
@@ -25,10 +25,10 @@
   "growth": 0.02,
   "atp": 1,
   "stake": 0.35,
-  "ticks": 2,
-  "mart": true,
+  "ticks": 1,
+  "mart": false,
   "mult": 8,
-  "fixedMart": false,
+  "fixedMart": true,
   "fixedMartStakes": [
     0.35,
     0.39,

@@ -728,6 +728,80 @@ app.post('/api/cloud-bots/ai-hacker/reset', (_req, res) => {
   }
 });
 
+// TpT Fast Every-Tick Independent Engine Endpoints
+app.get('/api/tpt/state', (_req, res) => {
+  res.json({ tptState: engine.tpt.getSnapshot() });
+});
+
+app.put('/api/tpt/config', (req, res) => {
+  try {
+    const tptState = engine.tpt.updateConfig(req.body?.config ?? req.body ?? {});
+    res.json({ tptState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to update TpT configuration.' });
+  }
+});
+
+app.post('/api/tpt/connect', async (req, res) => {
+  try {
+    const { token, authMode, accountId, appId } = req.body ?? {};
+    const tptState = await engine.tpt.connectWithToken({
+      token: String(token ?? ''),
+      authMode,
+      accountId,
+      appId,
+    });
+    res.json({ tptState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to connect TpT to Deriv API.' });
+  }
+});
+
+app.post('/api/tpt/connect-host', async (_req, res) => {
+  try {
+    const tptState = await engine.tpt.connectUsingHostAccount();
+    res.json({ tptState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to sync TpT with connected account.' });
+  }
+});
+
+app.post('/api/tpt/disconnect', async (_req, res) => {
+  try {
+    const tptState = await engine.tpt.disconnect();
+    res.json({ tptState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to disconnect TpT.' });
+  }
+});
+
+app.post('/api/tpt/start', async (req, res) => {
+  try {
+    const tptState = await engine.tpt.startTrading(req.body?.config);
+    res.json({ tptState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to start TpT trading.' });
+  }
+});
+
+app.post('/api/tpt/stop', (_req, res) => {
+  try {
+    const tptState = engine.tpt.stopTrading();
+    res.json({ tptState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to stop TpT trading.' });
+  }
+});
+
+app.post('/api/tpt/reset', (_req, res) => {
+  try {
+    const tptState = engine.tpt.resetSession();
+    res.json({ tptState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to reset TpT session.' });
+  }
+});
+
 app.get('/favicon.ico', (_req, res) => {
   const publicLogo = path.resolve(process.cwd(), 'public/logo.png');
   const distLogo = path.resolve(process.cwd(), 'dist/logo.png');

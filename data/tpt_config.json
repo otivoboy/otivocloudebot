@@ -1,0 +1,13 @@
+{
+  "symbol": "1HZ90V",
+  "contractType": "DIGITOVER",
+  "prediction": 5,
+  "duration": 1,
+  "stake": 0.35,
+  "takeProfit": 50,
+  "stopLoss": 2997,
+  "useZigzag": false,
+  "alternateOnLoss": true,
+  "useMartingale": false,
+  "martingaleValue": 2
+}

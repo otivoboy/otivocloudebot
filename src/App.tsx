@@ -26,6 +26,9 @@ const ReadyBotsPage = lazy(() =>
 const MetaTraderPage = lazy(() =>
   import('./pages/MetaTraderPage').then((m) => ({ default: m.MetaTraderPage }))
 );
+const TpTPage = lazy(() =>
+  import('./pages/TpTPage').then((m) => ({ default: m.TpTPage }))
+);
 import {
   AccountInfo,
   ActiveTrade,
@@ -40,6 +43,12 @@ import {
   TradeRecord,
   VirtualAccountInfo,
 } from './types';
+import {
+  DEFAULT_TPT_CONFIG,
+  sanitizeTpTConfig,
+  type TpTSnapshot,
+} from './lib/tptEngineLogic';
+import { mapTpTSnapshotToRunPanelData } from './lib/tptRunPanelAdapter';
 import type { CloudBotsSnapshot } from './types/cloudBots';
 
 type TerminalSubTab = 'terminal' | 'strategies' | 'ledger';
@@ -68,8 +77,58 @@ const INITIAL_SESSION: SessionStats = {
   activeMarket: null,
 };
 
+function readSavedTpTConfigForPanel() {
+  try {
+    const raw = localStorage.getItem('otivo_tpt_config');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return sanitizeTpTConfig(parsed);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_TPT_CONFIG;
+}
+
+function getFallbackTpTSnapshot(): TpTSnapshot {
+  const cfg = readSavedTpTConfigForPanel();
+  return {
+    connected: false,
+    connectionSource: 'none',
+    appId: null,
+    loginId: null,
+    accountType: null,
+    isVirtual: false,
+    balance: null,
+    currency: 'USD',
+    isTrading: false,
+    symbol: cfg.symbol,
+    currentPrice: null,
+    lastDigit: null,
+    totalProfitLoss: 0,
+    totalStake: 0,
+    totalPayout: 0,
+    wins: 0,
+    losses: 0,
+    openContractsCount: 0,
+    lastTradeResult: null,
+    consecutiveLosses: 0,
+    currentStake: cfg.stake,
+    activeContractType: cfg.contractType,
+    stoppedReason: null,
+    config: cfg,
+    tradeHistory: [],
+    logs: [],
+    lastToast: null,
+    error: null,
+  };
+}
+
 const VALID_TABS: NavTab[] = [
   'terminal',
+  'tpt',
   'autobot',
   'analysis',
   'builder',
@@ -188,6 +247,7 @@ export default function App() {
   const [positions, setPositions] = useState<OpenPosition[]>([]);
   const [lastClosedMtTrade, setLastClosedMtTrade] = useState<MtClosedTrade | null>(null);
   const [cloudBots, setCloudBots] = useState<CloudBotsSnapshot | null>(null);
+  const [tptState, setTptState] = useState<TpTSnapshot | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
   const autoReconnectAttemptedRef = useRef(false);
@@ -332,6 +392,7 @@ export default function App() {
     if (snap.multiTicks) setMultiTicks(snap.multiTicks);
     if (snap.positions) setPositions(snap.positions);
     if (snap.cloudBots) setCloudBots(snap.cloudBots);
+    if (snap.tptState) setTptState(snap.tptState);
 
     // Only adopt server settings if client had no local saved settings yet
     if (
@@ -562,6 +623,14 @@ export default function App() {
       }
     });
 
+    es.addEventListener('tpt_state', (e) => {
+      try {
+        setTptState(JSON.parse((e as MessageEvent).data));
+      } catch {
+        // ignore
+      }
+    });
+
     const syncSnapshot = () => {
       fetch('/api/snapshot')
         .then((r) => (r.ok ? r.json() : null))
@@ -671,6 +740,55 @@ export default function App() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Could not reset stats.');
   };
+
+  const handleStartTpTTrading = async () => {
+    setActionError(null);
+    setRunPanelOpen(true);
+    try {
+      const cfg = tptState?.config ?? readSavedTpTConfigForPanel();
+      const res = await fetch('/api/tpt/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config: cfg }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not start TpT trading.');
+      }
+      if (data?.tptState) setTptState(data.tptState);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to start TpT trading.';
+      setTptState((prev) => ({ ...(prev ?? getFallbackTpTSnapshot()), error: msg }));
+    }
+  };
+
+  const handleStopTpTTrading = async () => {
+    try {
+      const res = await fetch('/api/tpt/stop', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data?.tptState) {
+        setTptState(data.tptState);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleResetTpTStats = async () => {
+    const res = await fetch('/api/tpt/reset', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error || 'Could not reset TpT stats.');
+    if (data?.tptState) setTptState(data.tptState);
+  };
+
+  const tptRunPanelData = useMemo(() => {
+    if (activeTab !== 'tpt') return null;
+    return mapTpTSnapshotToRunPanelData({
+      tptState: tptState ?? getFallbackTpTSnapshot(),
+      hostSettings: settings,
+      hostConnected: Boolean(account?.connected),
+    });
+  }, [activeTab, tptState, settings, account?.connected]);
 
   const handleSaveStrategy = async (name: string, customSettings?: BotSettings) => {
     const res = await fetch('/api/strategies', {
@@ -951,6 +1069,15 @@ export default function App() {
               </div>
             }
           >
+            {activeTab === 'tpt' && (
+              <TpTPage
+                tptState={tptState}
+                hostAccount={account}
+                onStateUpdate={setTptState}
+                onOpenHostTokenModal={() => setTokenModalOpen(true)}
+              />
+            )}
+
             {activeTab === 'autobot' && (
               <AutoBotPage
                 multiTicks={mergedMultiTicks}
@@ -1026,22 +1153,22 @@ export default function App() {
           <RunPanel
             open={runPanelOpen}
             onToggleOpen={() => setRunPanelOpen(!runPanelOpen)}
-            session={session}
-            settings={settings}
-            activeTrade={activeTrade}
-            activeTrades={activeTrades}
-            trades={trades}
-            logs={logs}
-            currency={currency}
-            connected={Boolean(account?.connected)}
-            hasVirtualToken={hasVirtualToken}
-            showRunButton={activeTab === 'terminal'}
+            session={tptRunPanelData ? tptRunPanelData.session : session}
+            settings={tptRunPanelData ? tptRunPanelData.settings : settings}
+            activeTrade={tptRunPanelData ? tptRunPanelData.activeTrade : activeTrade}
+            activeTrades={tptRunPanelData ? tptRunPanelData.activeTrades : activeTrades}
+            trades={tptRunPanelData ? tptRunPanelData.trades : trades}
+            logs={tptRunPanelData ? tptRunPanelData.logs : logs}
+            currency={tptRunPanelData ? tptRunPanelData.currency : currency}
+            connected={tptRunPanelData ? tptRunPanelData.connected : Boolean(account?.connected)}
+            hasVirtualToken={tptRunPanelData ? false : hasVirtualToken}
+            showRunButton={activeTab === 'terminal' || activeTab === 'tpt'}
             onToggleFastExec={(fast) =>
               handleSettingsChange({ ...settingsRef.current, exec: fast ? 'fast' : 'normal' })
             }
-            onStartTrading={handleStartTrading}
-            onStopTrading={handleStopTrading}
-            onResetStats={handleResetStats}
+            onStartTrading={activeTab === 'tpt' ? handleStartTpTTrading : handleStartTrading}
+            onStopTrading={activeTab === 'tpt' ? handleStopTpTTrading : handleStopTrading}
+            onResetStats={activeTab === 'tpt' ? handleResetTpTStats : handleResetStats}
           />
         )}
       </div>

@@ -7,11 +7,13 @@ import {
   Blocks,
   Bot,
   CandlestickChart,
+  Flame,
 } from 'lucide-react';
 import { AccountInfo } from '../types';
 
 export type NavTab =
   | 'terminal'
+  | 'tpt'
   | 'autobot'
   | 'analysis'
   | 'builder'
@@ -27,6 +29,7 @@ interface TopNavProps {
 
 const NAV_ITEMS: { id: NavTab; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
   { id: 'terminal', label: 'Terminal', mobileLabel: 'Terminal', icon: <Terminal className="h-4 w-4" /> },
+  { id: 'tpt', label: 'TpT', mobileLabel: 'TpT', icon: <Flame className="h-4 w-4" /> },
   { id: 'autobot', label: 'AutoBot', mobileLabel: 'AutoBot', icon: <Zap className="h-4 w-4" /> },
   { id: 'analysis', label: 'Analysis', mobileLabel: 'Analysis', icon: <BarChart3 className="h-4 w-4" /> },
   { id: 'builder', label: 'Bot Builder', mobileLabel: 'Builder', icon: <Blocks className="h-4 w-4" /> },
@@ -135,7 +138,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 
       {/* Mobile Fixed Bottom Navigation Bar */}
       <nav
-        className="fixed bottom-0 inset-x-0 z-40 grid h-[58px] grid-cols-6 border-t border-[#1F2937] bg-[#0B0F17]/95 backdrop-blur-md md:hidden"
+        className="fixed bottom-0 inset-x-0 z-40 grid h-[58px] grid-cols-7 border-t border-[#1F2937] bg-[#0B0F17]/95 backdrop-blur-md md:hidden"
         aria-label="Mobile navigation"
       >
         {NAV_ITEMS.map((item) => {
