@@ -37,6 +37,8 @@ export function mapTpTContractToTradeType(contractType: TpTContractType): TradeT
       return 'Rise';
     case 'PUT':
       return 'Fall';
+    case 'ACCU':
+      return 'Accumulator';
   }
 }
 
@@ -81,23 +83,28 @@ export function mapTpTSnapshotToRunPanelData(params: {
     const label = formatTpTContractLabel(row.contractType, row.prediction);
     const marketLabel = TPT_MARKET_LABEL_MAP[row.symbol] ?? row.symbol;
 
+    const rowIsVirtual = Boolean(row.isVirtual);
+    const rowCurrency =
+      rowIsVirtual && tptState.virtualCurrency ? tptState.virtualCurrency : currency;
+    const isAccu = row.contractType === 'ACCU';
+
     if (row.status === 'open') {
       activeTrades.push({
         id: row.id,
-        isVirtual: false,
+        isVirtual: rowIsVirtual,
         market: row.symbol,
         marketLabel,
         contractType: rowTradeType,
-        label,
+        label: isAccu ? `Accumulator ${Math.round((config.accumulatorGrowthRate ?? 0.02) * 100)}%` : label,
         contractIds: row.contractId ? [row.contractId] : ['PENDING'],
         stake: row.stake,
-        currency,
-        ticks: 1,
+        currency: rowCurrency,
+        ticks: isAccu ? 0 : 1,
         entrySpot: row.entrySpot,
         currentSpot: row.currentSpot ?? tptState.currentPrice ?? undefined,
         profit: row.liveProfit,
         timestamp: row.startedAt ?? row.timestamp ?? new Date().toISOString(),
-        everyTick: true,
+        everyTick: !isAccu,
         martingaleStep: row.martingaleStep ?? 0,
         isValidToSell: Boolean(row.isValidToSell),
         sellPrice: row.sellPrice,
@@ -105,49 +112,51 @@ export function mapTpTSnapshotToRunPanelData(params: {
     } else {
       const won = row.status === 'won';
       const digit = row.exitDigit ?? row.entryDigit;
-      const tickReason =
-        row.contractType === 'CALL' || row.contractType === 'PUT'
-          ? `${won ? 'Won' : 'Lost'} · 1t`
-          : digit !== undefined
-          ? `D${digit} · ${label}`
-          : label;
+      const tickReason = isAccu
+        ? `${won ? 'Won' : 'Lost'} · ${Math.round((config.accumulatorGrowthRate ?? 0.02) * 100)}%`
+        : row.contractType === 'CALL' || row.contractType === 'PUT'
+        ? `${won ? 'Won' : 'Lost'} · 1t`
+        : digit !== undefined
+        ? `D${digit} · ${label}`
+        : label;
 
       settledTrades.push({
         id: row.id,
         seq: row.seq ?? history.length - i,
         timestamp: row.timestamp ?? new Date().toISOString(),
-        isVirtual: false,
+        isVirtual: rowIsVirtual,
         market: row.symbol,
         marketLabel,
         contractType: rowTradeType,
-        label,
+        label: isAccu ? `Accumulator ${Math.round((config.accumulatorGrowthRate ?? 0.02) * 100)}%` : label,
         contractIds: row.contractId ? [row.contractId] : [],
         stake: row.stake,
         payout: row.payout,
-        currency,
-        ticks: 1,
+        currency: rowCurrency,
+        ticks: isAccu ? 0 : 1,
         entrySpot: row.entrySpot,
         exitSpot: row.exitSpot,
         profit: row.pnl,
         won,
         martingaleStep: row.martingaleStep ?? 0,
         sessionTotalAfter: tptState.totalProfitLoss,
-        everyTick: true,
+        everyTick: !isAccu,
         tickReason,
       });
     }
   }
 
   const latestSettled = settledTrades[0];
+  const realTradesOnly = settledTrades.filter((t) => !t.isVirtual);
   const computedTotalStake =
-    tptState.totalStake > 0 || settledTrades.length === 0
+    tptState.totalStake > 0 || realTradesOnly.length === 0
       ? tptState.totalStake
-      : roundTpTCurrency(settledTrades.reduce((sum, t) => sum + Number(t.stake || 0), 0));
+      : roundTpTCurrency(realTradesOnly.reduce((sum, t) => sum + Number(t.stake || 0), 0));
   const computedTotalPayout =
-    tptState.totalPayout > 0 || settledTrades.length === 0
+    tptState.totalPayout > 0 || realTradesOnly.length === 0
       ? tptState.totalPayout
       : roundTpTCurrency(
-          settledTrades.reduce((sum, t) => sum + (t.won ? Number(t.payout || 0) : 0), 0)
+          realTradesOnly.reduce((sum, t) => sum + (t.won ? Number(t.payout || 0) : 0), 0)
         );
 
   let contractStage: SessionStats['contractStage'] = 'NOT_RUNNING';
@@ -161,6 +170,24 @@ export function mapTpTSnapshotToRunPanelData(params: {
     }
   }
 
+  const dualSyncPairTradeType =
+    config.dualSyncPair === 'rise_fall'
+      ? 'Dual Rise/Fall'
+      : config.dualSyncPair === 'over4_under5'
+      ? 'Dual O4/U5'
+      : 'Dual Even/Odd';
+
+  const mappedTypes: TradeType[] =
+    config.tradingMode === 'hybrid' && Array.isArray(config.hybridTypes) && config.hybridTypes.length >= 2
+      ? config.hybridTypes.map(mapTpTContractToTradeType)
+      : config.tradingMode === 'dual_sync'
+      ? [dualSyncPairTradeType]
+      : [configTradeType];
+
+  const isAccuActive =
+    (tptState.activeContractType ?? config.contractType) === 'ACCU' &&
+    config.tradingMode !== 'dual_sync';
+
   const session: SessionStats = {
     status: tptState.isTrading ? 'running' : 'idle',
     contractStage,
@@ -169,11 +196,11 @@ export function mapTpTSnapshotToRunPanelData(params: {
     realTrades: tptState.wins + tptState.losses,
     realWins: tptState.wins,
     realLosses: tptState.losses,
-    virtualTrades: 0,
-    virtualWins: 0,
-    virtualLossesStreak: 0,
-    vneed: 0,
-    inRealPhase: true,
+    virtualTrades: tptState.virtualTrades ?? 0,
+    virtualWins: tptState.virtualWins ?? 0,
+    virtualLossesStreak: tptState.virtualLossesStreak ?? 0,
+    vneed: config.virtualLossTarget ?? 1,
+    inRealPhase: !config.virtualEnabled || Boolean(tptState.inRealPhase),
     totalStake: computedTotalStake,
     totalPayout: computedTotalPayout,
     totalProfit: tptState.totalProfitLoss,
@@ -181,41 +208,72 @@ export function mapTpTSnapshotToRunPanelData(params: {
     baseStake: config.stake,
     martingaleStep: tptState.consecutiveLosses,
     fixedMart: false,
-    currentTicks: 1,
-    activeTypeIndex: 0,
+    currentTicks: isAccuActive ? 0 : 1,
+    activeTypeIndex: tptState.hybridIndex ?? 0,
     activeType: tradeType,
     currency,
-    everyTick: true,
+    everyTick: !isAccuActive,
     openTradesCount: activeTrades.length,
     lastTickId: latestSettled?.id,
     lastTickWon: latestSettled?.won,
     lastTickReason: latestSettled?.tickReason,
-    inRecovery: tptState.consecutiveLosses > 0,
-    recoveryType: null,
-    activeMarket: config.symbol,
+    inRecovery: Boolean(tptState.inRecovery),
+    recoveryType:
+      tptState.inRecovery && config.recoveryEnabled
+        ? mapTpTContractToTradeType(config.recoveryContractType)
+        : null,
+    activeMarket: tptState.activeMarket ?? tptState.symbol ?? config.symbol,
+    dualSyncLegStakes: tptState.dualSyncLegStakes ?? undefined,
+    dualSyncLegSteps: tptState.dualSyncLegLosses ?? undefined,
   };
 
   const settings: BotSettings = {
     ...DEFAULT_SETTINGS,
     ...hostSettings,
     market: config.symbol,
-    types: [configTradeType],
-    ticks: 1,
+    types: mappedTypes,
+    ticks: mappedTypes.every((t) => t === 'Accumulator') ? 0 : 1,
     stake: config.stake,
+    growth: config.accumulatorGrowthRate ?? 0.02,
+    atp: config.accumulatorTakeProfit ?? 1.0,
+    recoveryGrowth: config.accumulatorGrowthRate ?? 0.02,
+    recoveryAtp: config.accumulatorTakeProfit ?? 1.0,
     tp: config.takeProfit,
     sl: config.stopLoss,
     mart: config.useMartingale,
     mult: config.martingaleValue,
     fixedMart: false,
-    virtual: false,
+    virtual: Boolean(config.virtualEnabled),
+    vneed: config.virtualLossTarget ?? 1,
+    cont: Boolean(config.continuousRealOnLoss),
     everyTick: true,
-    mode: 'single',
+    mode: config.tradingMode ?? 'single',
+    dualSyncPair: config.dualSyncPair ?? 'even_odd',
+    dualOuPredictions: config.dualOuPredictions ?? DEFAULT_SETTINGS.dualOuPredictions,
+    marketSwitchMode: config.marketSwitchMode ?? 'off',
+    marketSwitchPool: config.marketSwitchPool,
+    recoveryEnabled: Boolean(config.recoveryEnabled),
+    recoveryType: config.recoveryContractType
+      ? mapTpTContractToTradeType(config.recoveryContractType)
+      : undefined,
     digits: {
       ...DEFAULT_SETTINGS.digits,
-      Match: config.prediction,
-      Differs: config.prediction,
-      Over: config.prediction,
-      Under: config.prediction,
+      Match:
+        config.digits?.DIGITMATCH !== undefined
+          ? config.digits.DIGITMATCH
+          : config.prediction,
+      Differs:
+        config.digits?.DIGITDIFF !== undefined
+          ? config.digits.DIGITDIFF
+          : config.prediction,
+      Over:
+        config.digits?.DIGITOVER !== undefined
+          ? config.digits.DIGITOVER
+          : config.prediction,
+      Under:
+        config.digits?.DIGITUNDER !== undefined
+          ? config.digits.DIGITUNDER
+          : config.prediction,
     },
   };
 

@@ -1,13 +1,78 @@
 {
   "symbol": "1HZ90V",
-  "contractType": "DIGITOVER",
+  "contractType": "ACCU",
   "prediction": 5,
   "duration": 1,
-  "stake": 0.35,
-  "takeProfit": 50,
-  "stopLoss": 2997,
+  "stake": 2,
+  "takeProfit": 25,
+  "stopLoss": 15,
   "useZigzag": false,
-  "alternateOnLoss": true,
-  "useMartingale": false,
-  "martingaleValue": 2
+  "alternateOnLoss": false,
+  "useMartingale": true,
+  "martingaleValue": 8,
+  "continuousRealOnLoss": false,
+  "autoRestartAfterTp": false,
+  "autoRestartMaxTp": 50,
+  "alarms": [],
+  "isAlarmSchedulerEnabled": true,
+  "timezoneOffsetMinutes": 0,
+  "tradingMode": "single",
+  "hybridTypes": [
+    "DIGITOVER",
+    "DIGITUNDER"
+  ],
+  "dualSyncPair": "even_odd",
+  "dualOuPredictions": {
+    "over": 5,
+    "under": 4
+  },
+  "digits": {
+    "DIGITDIFF": 5,
+    "DIGITMATCH": 5,
+    "DIGITOVER": 1,
+    "DIGITUNDER": 8
+  },
+  "marketSwitchMode": "on_trade",
+  "marketSwitchPool": [
+    "R_10",
+    "1HZ10V",
+    "1HZ15V",
+    "R_25",
+    "1HZ25V",
+    "1HZ30V",
+    "R_50",
+    "1HZ50V",
+    "R_75",
+    "1HZ75V",
+    "1HZ90V",
+    "R_100",
+    "1HZ100V"
+  ],
+  "recoveryEnabled": false,
+  "recoveryContractType": "DIGITOVER",
+  "recoveryDigits": {
+    "DIGITDIFF": 5,
+    "DIGITMATCH": 5,
+    "DIGITOVER": 1,
+    "DIGITUNDER": 8
+  },
+  "analysisEnabled": false,
+  "analysisScanAllMarkets": false,
+  "analysisTriggerMode": "auto",
+  "analysisWaitDigits": [
+    0,
+    1
+  ],
+  "analysisOverUnderEnabled": true,
+  "analysisOverUnderCount": 3,
+  "analysisOverUnderSide": "DIGITUNDER",
+  "analysisEvenOddTarget": "EVEN",
+  "analysisEvenOddCount": 3,
+  "analysisRiseFallTarget": "RISE",
+  "analysisRiseFallCount": 3,
+  "accumulatorGrowthRate": 0.03,
+  "accumulatorTakeProfit": 2.5,
+  "virtualEnabled": true,
+  "virtualLossTarget": 3,
+  "configUpdatedAt": 1796200288326
 }

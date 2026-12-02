@@ -777,6 +777,7 @@ app.post('/api/tpt/disconnect', async (_req, res) => {
 
 app.post('/api/tpt/start', async (req, res) => {
   try {
+    await engine.ensureAccountConnected().catch(() => false);
     const tptState = await engine.tpt.startTrading(req.body?.config);
     res.json({ tptState });
   } catch (err: any) {
@@ -839,6 +840,17 @@ async function startServer() {
     console.log(`OTIVO AI CLOUD server running on http://0.0.0.0:${PORT}`);
   });
 }
+
+const handleShutdown = () => {
+  try {
+    engine.flushPersistence();
+  } catch {
+    // ignore shutdown flush errors
+  }
+  process.exit(0);
+};
+process.on('SIGTERM', handleShutdown);
+process.on('SIGINT', handleShutdown);
 
 startServer().catch((err) => {
   console.error('Failed to start server:', err);

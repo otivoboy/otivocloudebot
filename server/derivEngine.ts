@@ -537,6 +537,26 @@ export class DerivBotEngine {
               appId: this.credentials.appId,
             }
           : null,
+      ensureHostConnected: () => this.ensureAccountConnected(),
+      getVirtualCredentials: () =>
+        this.virtualCredentials?.token
+          ? {
+              token: this.virtualCredentials.token,
+              authMode: this.virtualCredentials.authMode,
+              accountId: this.virtualCredentials.accountId,
+              appId:
+                this.virtualCredentials.appId ||
+                (this.virtualCredentials.authMode === 'pat'
+                  ? DEFAULT_PAT_APP_ID
+                  : DEFAULT_WS_APP_ID),
+            }
+          : null,
+      hasVirtualToken: () => this.hasVirtualToken(),
+      getVirtualAccount: () => this.virtualAccount,
+      ensureVirtualConnected: () =>
+        this.ensureVirtualConn()
+          .then(() => true)
+          .catch(() => false),
     });
     this.startTickStream(this.tickMarket).catch(() => {});
     this.restorePersistedConnection().catch(() => {});
@@ -669,6 +689,10 @@ export class DerivBotEngine {
       cloudBots: this.cloudBots.getSnapshot(),
       tptState: this.tpt.getSnapshot(),
     };
+  }
+
+  public flushPersistence(): void {
+    this.tpt.flushPersistence();
   }
 
   // ---------- Persistence for Connection, Settings & Strategies ----------
@@ -816,6 +840,7 @@ export class DerivBotEngine {
     if (this.account?.connected) {
       this.cloudBots.resumePersistedBots();
     }
+    await this.tpt.resumePersistedSession().catch(() => {});
   }
 
   private loadStrategies(): void {
@@ -1377,6 +1402,7 @@ export class DerivBotEngine {
 
     this.saveVirtualConnectionToDisk(vCreds);
     this.emit('virtual_account', this.virtualAccount);
+    void this.tpt.syncVirtualConnectionFromHost().catch(() => {});
     this.addLog(
       'info',
       `Virtual Mode enabled (${vAccount.accountType} · ${vAccount.loginId} · ${vAccount.balance.toFixed(2)} ${vAccount.currency}).`
@@ -1408,6 +1434,7 @@ export class DerivBotEngine {
     }
 
     this.emit('virtual_account', null);
+    void this.tpt.syncVirtualConnectionFromHost().catch(() => {});
     this.addLog('info', 'Virtual token removed. Virtual strategies hidden until reconfigured.');
   }
 
@@ -1445,7 +1472,9 @@ export class DerivBotEngine {
     this.pingInterval = setInterval(() => {
       if (!this.credentials) return;
       const shouldStayHot =
-        this.session.status === 'running' || this.cloudBots.hasAnyRunningBot();
+        this.session.status === 'running' ||
+        this.cloudBots.hasAnyRunningBot() ||
+        this.tpt.isRunning();
       const c = this.accountConn;
       if (!c || !c.isOpen()) {
         if (shouldStayHot && !this.accountReconnectPromise) {
@@ -1478,7 +1507,9 @@ export class DerivBotEngine {
     this.virtualPingInterval = setInterval(() => {
       if (!this.virtualCredentials?.token) return;
       const shouldStayHot =
-        this.session.status === 'running' || this.cloudBots.hasAnyRunningBot();
+        this.session.status === 'running' ||
+        this.cloudBots.hasAnyRunningBot() ||
+        this.tpt.isRunning();
       const vc = this.virtualConn;
       if (!vc || !vc.isOpen()) {
         if (shouldStayHot && !this.virtualReconnectPromise) {
@@ -1535,7 +1566,12 @@ export class DerivBotEngine {
         let delay = 1000;
         let lastErr: Error = new Error('Failed to reconnect to Deriv WebSocket.');
         for (let attempt = 0; attempt < 6; attempt++) {
-          if (this.stopRequested && !this.cloudBots.hasAnyRunningBot()) throw new Error('Stopped by user');
+          if (
+            this.stopRequested &&
+            !this.cloudBots.hasAnyRunningBot() &&
+            !this.tpt.isRunning()
+          )
+            throw new Error('Stopped by user');
           try {
             const { conn, info } = await this.openAccountConnection(creds);
             if (this.accountConn && this.accountConn !== conn) {
@@ -1592,7 +1628,12 @@ export class DerivBotEngine {
         let delay = 1000;
         let lastErr: Error = new Error('Failed to reconnect Virtual Deriv WebSocket.');
         for (let attempt = 0; attempt < 5; attempt++) {
-          if (this.stopRequested && !this.cloudBots.hasAnyRunningBot()) throw new Error('Stopped by user');
+          if (
+            this.stopRequested &&
+            !this.cloudBots.hasAnyRunningBot() &&
+            !this.tpt.isRunning()
+          )
+            throw new Error('Stopped by user');
           try {
             const { conn, info } = await this.openAccountConnection(vCreds);
             if (this.virtualConn && this.virtualConn !== conn) {

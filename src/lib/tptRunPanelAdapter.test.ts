@@ -17,11 +17,13 @@ test('mapTpTContractToTradeType and formatTpTContractLabel map all TpT contract 
   assert.equal(mapTpTContractToTradeType('DIGITODD'), 'Odd');
   assert.equal(mapTpTContractToTradeType('CALL'), 'Rise');
   assert.equal(mapTpTContractToTradeType('PUT'), 'Fall');
+  assert.equal(mapTpTContractToTradeType('ACCU'), 'Accumulator');
 
   assert.equal(formatTpTContractLabel('DIGITOVER', 2), 'Over 2');
   assert.equal(formatTpTContractLabel('DIGITMATCH', 5), 'Match 5');
   assert.equal(formatTpTContractLabel('DIGITEVEN', 5), 'Even');
   assert.equal(formatTpTContractLabel('CALL'), 'Rise');
+  assert.equal(formatTpTContractLabel('ACCU'), 'Accumulator');
 });
 
 test('mapTpTSnapshotToRunPanelData transforms open/settled trades, stats, settings, and journal logs for RunPanel', () => {
@@ -43,6 +45,11 @@ test('mapTpTSnapshotToRunPanelData transforms open/settled trades, stats, settin
     totalPayout: 1.83,
     wins: 1,
     losses: 1,
+    virtualTrades: 0,
+    virtualWins: 0,
+    virtualLossesStreak: 0,
+    inRealPhase: true,
+    hasVirtualToken: false,
     openContractsCount: 1,
     lastTradeResult: 'win',
     consecutiveLosses: 0,
@@ -54,6 +61,7 @@ test('mapTpTSnapshotToRunPanelData transforms open/settled trades, stats, settin
       symbol: '1HZ90V',
       contractType: 'DIGITOVER',
       prediction: 2,
+      digits: { ...DEFAULT_TPT_CONFIG.digits, DIGITOVER: 2 },
       stake: 0.35,
       takeProfit: 25,
       stopLoss: 100,
@@ -165,3 +173,127 @@ test('mapTpTSnapshotToRunPanelData transforms open/settled trades, stats, settin
   assert.equal(mapped.trades[1].martingaleStep, 0);
   assert.equal(mapped.logs.length, 1);
 });
+
+test('mapTpTSnapshotToRunPanelData maps hybrid, dual_sync leg stakes, recovery state, and activeMarket', () => {
+  const hybridSnap: TpTSnapshot = {
+    connected: true,
+    connectionSource: 'synced',
+    loginId: 'DOT1',
+    accountType: 'DEMO',
+    appId: '34SRQBBtI5nwEFQqmc3se',
+    isVirtual: true,
+    balance: 500,
+    currency: 'USD',
+    isTrading: true,
+    symbol: 'R_100',
+    activeMarket: '1HZ25V',
+    currentPrice: 120.45,
+    lastDigit: 5,
+    totalProfitLoss: -0.35,
+    totalStake: 0.35,
+    totalPayout: 0,
+    wins: 0,
+    losses: 1,
+    virtualTrades: 0,
+    virtualWins: 0,
+    virtualLossesStreak: 0,
+    inRealPhase: true,
+    hasVirtualToken: false,
+    openContractsCount: 0,
+    lastTradeResult: 'loss',
+    consecutiveLosses: 1,
+    currentStake: 0.7,
+    activeContractType: 'DIGITUNDER',
+    inRecovery: true,
+    recoveryContractType: 'DIGITUNDER',
+    hybridIndex: 1,
+    stoppedReason: null,
+    config: {
+      ...DEFAULT_TPT_CONFIG,
+      tradingMode: 'hybrid',
+      hybridTypes: ['DIGITOVER', 'DIGITDIFF'],
+      digits: { ...DEFAULT_TPT_CONFIG.digits, DIGITOVER: null },
+      recoveryEnabled: true,
+      recoveryContractType: 'DIGITUNDER',
+      marketSwitchMode: 'on_loss',
+      marketSwitchPool: ['R_100', '1HZ25V'],
+    },
+    tradeHistory: [],
+    logs: [],
+    lastToast: null,
+    error: null,
+  };
+
+  const mappedHybrid = mapTpTSnapshotToRunPanelData({
+    tptState: hybridSnap,
+    hostSettings: DEFAULT_SETTINGS,
+  });
+  assert.equal(mappedHybrid.session.inRecovery, true);
+  assert.equal(mappedHybrid.session.recoveryType, 'Under');
+  assert.equal(mappedHybrid.session.activeMarket, '1HZ25V');
+  assert.equal(mappedHybrid.session.activeTypeIndex, 1);
+  assert.deepEqual(mappedHybrid.settings.types, ['Over', 'Differs']);
+  assert.equal(mappedHybrid.settings.mode, 'hybrid');
+  assert.equal(mappedHybrid.settings.digits.Over, null);
+  assert.equal(mappedHybrid.settings.marketSwitchMode, 'on_loss');
+
+  const dualSnap: TpTSnapshot = {
+    ...hybridSnap,
+    inRecovery: false,
+    dualSyncLegStakes: [0.35, 0.7],
+    dualSyncLegLosses: [0, 1],
+    config: {
+      ...DEFAULT_TPT_CONFIG,
+      tradingMode: 'dual_sync',
+      dualSyncPair: 'over4_under5',
+      dualOuPredictions: { over: 5, under: 4 },
+    },
+  };
+  const mappedDual = mapTpTSnapshotToRunPanelData({
+    tptState: dualSnap,
+    hostSettings: DEFAULT_SETTINGS,
+  });
+  assert.equal(mappedDual.settings.mode, 'dual_sync');
+  assert.deepEqual(mappedDual.settings.types, ['Dual O4/U5']);
+  assert.deepEqual(mappedDual.session.dualSyncLegStakes, [0.35, 0.7]);
+  assert.deepEqual(mappedDual.session.dualSyncLegSteps, [0, 1]);
+  assert.deepEqual(mappedDual.settings.dualOuPredictions, { over: 5, under: 4 });
+
+  const accuVirtualSnap: TpTSnapshot = {
+    ...hybridSnap,
+    inRecovery: false,
+    activeContractType: 'ACCU',
+    virtualTrades: 3,
+    virtualWins: 1,
+    virtualLossesStreak: 2,
+    inRealPhase: false,
+    hasVirtualToken: true,
+    virtualLoginId: 'VRTC999',
+    virtualBalance: 5000,
+    virtualCurrency: 'USD',
+    config: {
+      ...DEFAULT_TPT_CONFIG,
+      contractType: 'ACCU',
+      stake: 2,
+      accumulatorGrowthRate: 0.03,
+      accumulatorTakeProfit: 2.5,
+      virtualEnabled: true,
+      virtualLossTarget: 3,
+    },
+  };
+  const mappedAccuVirtual = mapTpTSnapshotToRunPanelData({
+    tptState: accuVirtualSnap,
+    hostSettings: DEFAULT_SETTINGS,
+  });
+  assert.equal(mappedAccuVirtual.session.activeType, 'Accumulator');
+  assert.equal(mappedAccuVirtual.session.currentTicks, 0);
+  assert.equal(mappedAccuVirtual.session.everyTick, false);
+  assert.equal(mappedAccuVirtual.session.virtualTrades, 3);
+  assert.equal(mappedAccuVirtual.session.virtualLossesStreak, 2);
+  assert.equal(mappedAccuVirtual.session.vneed, 3);
+  assert.equal(mappedAccuVirtual.session.inRealPhase, false);
+  assert.equal(mappedAccuVirtual.settings.growth, 0.03);
+  assert.equal(mappedAccuVirtual.settings.atp, 2.5);
+  assert.equal(mappedAccuVirtual.settings.virtual, true);
+});
+

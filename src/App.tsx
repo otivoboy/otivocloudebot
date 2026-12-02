@@ -48,6 +48,7 @@ import {
   sanitizeTpTConfig,
   type TpTSnapshot,
 } from './lib/tptEngineLogic';
+import { resolveTpTPreferredConfigForRunPanel } from './lib/tptCloudState';
 import { mapTpTSnapshotToRunPanelData } from './lib/tptRunPanelAdapter';
 import type { CloudBotsSnapshot } from './types/cloudBots';
 
@@ -77,23 +78,26 @@ const INITIAL_SESSION: SessionStats = {
   activeMarket: null,
 };
 
-function readSavedTpTConfigForPanel() {
+function readSavedTpTConfigForPanel(): { config: ReturnType<typeof sanitizeTpTConfig>; updatedAt: number } | null {
   try {
     const raw = localStorage.getItem('otivo_tpt_config');
+    const updatedAtRaw = Number(localStorage.getItem('otivo_tpt_config_updated_at') ?? '0');
+    const updatedAt = Number.isFinite(updatedAtRaw) && updatedAtRaw > 0 ? updatedAtRaw : 0;
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        return sanitizeTpTConfig(parsed);
+        return { config: sanitizeTpTConfig(parsed), updatedAt };
       }
     }
   } catch {
     // ignore
   }
-  return DEFAULT_TPT_CONFIG;
+  return null;
 }
 
 function getFallbackTpTSnapshot(): TpTSnapshot {
-  const cfg = readSavedTpTConfigForPanel();
+  const saved = readSavedTpTConfigForPanel();
+  const cfg = saved?.config ?? DEFAULT_TPT_CONFIG;
   return {
     connected: false,
     connectionSource: 'none',
@@ -112,10 +116,18 @@ function getFallbackTpTSnapshot(): TpTSnapshot {
     totalPayout: 0,
     wins: 0,
     losses: 0,
+    virtualTrades: 0,
+    virtualWins: 0,
+    virtualLossesStreak: 0,
+    inRealPhase: true,
+    hasVirtualToken: false,
     openContractsCount: 0,
     lastTradeResult: null,
     consecutiveLosses: 0,
-    currentStake: cfg.stake,
+    currentStake:
+      cfg.tradingMode === 'single' && cfg.contractType === 'ACCU'
+        ? Math.max(1, cfg.stake)
+        : cfg.stake,
     activeContractType: cfg.contractType,
     stoppedReason: null,
     config: cfg,
@@ -370,6 +382,73 @@ export default function App() {
     }
   };
 
+  const lastLocalTpTConfigChangeAtRef = useRef<number>(0);
+  const bootTpTPushedRef = useRef<boolean>(false);
+
+  const syncIncomingTpTState = useCallback((nextTpt: TpTSnapshot) => {
+    const saved = readSavedTpTConfigForPanel();
+    const serverTs = typeof nextTpt.configUpdatedAt === 'number' ? nextTpt.configUpdatedAt : 0;
+    const withinLocalGrace = Date.now() - lastLocalTpTConfigChangeAtRef.current < 3000;
+    const preferLocal =
+      !nextTpt.isTrading &&
+      saved !== null &&
+      (saved.updatedAt > serverTs || withinLocalGrace);
+
+    if (preferLocal && saved) {
+      const cfg = saved.config;
+      const merged: TpTSnapshot = {
+        ...nextTpt,
+        symbol: cfg.symbol,
+        activeMarket: cfg.symbol,
+        config: cfg,
+        configUpdatedAt: saved.updatedAt,
+        currentStake:
+          cfg.tradingMode === 'dual_sync'
+            ? Number((cfg.stake * 2).toFixed(2))
+            : cfg.tradingMode === 'single' && cfg.contractType === 'ACCU'
+            ? Math.max(1, cfg.stake)
+            : cfg.stake,
+        activeContractType:
+          cfg.tradingMode === 'hybrid'
+            ? cfg.hybridTypes[0] ?? cfg.contractType
+            : cfg.contractType,
+      };
+      setTptState(merged);
+      if (!bootTpTPushedRef.current && saved.updatedAt > serverTs) {
+        bootTpTPushedRef.current = true;
+        fetch('/api/tpt/config', {
+          method: 'PUT',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            config: {
+              ...cfg,
+              timezoneOffsetMinutes: new Date().getTimezoneOffset(),
+            },
+          }),
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    setTptState(nextTpt);
+    if (nextTpt?.config) {
+      try {
+        localStorage.setItem('otivo_tpt_config', JSON.stringify(nextTpt.config));
+        if (serverTs > 0) {
+          localStorage.setItem('otivo_tpt_config_updated_at', String(serverTs));
+        }
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  }, []);
+
+  const handleTpTStateUpdate = useCallback((next: TpTSnapshot) => {
+    lastLocalTpTConfigChangeAtRef.current = Date.now();
+    setTptState(next);
+  }, []);
+
   const applySnapshot = (snap: AppSnapshot) => {
     setAccount(snap.account);
     if (!snap.account?.connected) {
@@ -392,7 +471,7 @@ export default function App() {
     if (snap.multiTicks) setMultiTicks(snap.multiTicks);
     if (snap.positions) setPositions(snap.positions);
     if (snap.cloudBots) setCloudBots(snap.cloudBots);
-    if (snap.tptState) setTptState(snap.tptState);
+    if (snap.tptState) syncIncomingTpTState(snap.tptState);
 
     // Only adopt server settings if client had no local saved settings yet
     if (
@@ -625,7 +704,10 @@ export default function App() {
 
     es.addEventListener('tpt_state', (e) => {
       try {
-        setTptState(JSON.parse((e as MessageEvent).data));
+        const nextTpt = JSON.parse((e as MessageEvent).data) as TpTSnapshot;
+        if (nextTpt) {
+          syncIncomingTpTState(nextTpt);
+        }
       } catch {
         // ignore
       }
@@ -745,7 +827,14 @@ export default function App() {
     setActionError(null);
     setRunPanelOpen(true);
     try {
-      const cfg = tptState?.config ?? readSavedTpTConfigForPanel();
+      const saved = readSavedTpTConfigForPanel();
+      const cfg = resolveTpTPreferredConfigForRunPanel({
+        serverConfig: tptState?.config,
+        serverConfigUpdatedAt: tptState?.configUpdatedAt,
+        localConfig: saved?.config,
+        localUpdatedAt: saved?.updatedAt,
+        isTrading: tptState?.isTrading,
+      });
       const res = await fetch('/api/tpt/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1073,7 +1162,9 @@ export default function App() {
               <TpTPage
                 tptState={tptState}
                 hostAccount={account}
-                onStateUpdate={setTptState}
+                hasVirtualToken={hasVirtualToken}
+                virtualAccount={virtualAccount}
+                onStateUpdate={handleTpTStateUpdate}
                 onOpenHostTokenModal={() => setTokenModalOpen(true)}
               />
             )}
@@ -1161,7 +1252,11 @@ export default function App() {
             logs={tptRunPanelData ? tptRunPanelData.logs : logs}
             currency={tptRunPanelData ? tptRunPanelData.currency : currency}
             connected={tptRunPanelData ? tptRunPanelData.connected : Boolean(account?.connected)}
-            hasVirtualToken={tptRunPanelData ? false : hasVirtualToken}
+            hasVirtualToken={
+              tptRunPanelData
+                ? Boolean(tptState?.hasVirtualToken || hasVirtualToken)
+                : hasVirtualToken
+            }
             showRunButton={activeTab === 'terminal' || activeTab === 'tpt'}
             onToggleFastExec={(fast) =>
               handleSettingsChange({ ...settingsRef.current, exec: fast ? 'fast' : 'normal' })
