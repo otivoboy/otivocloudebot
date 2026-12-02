@@ -52,6 +52,7 @@ import {
 import { reconcileTerminalEveryTickRealSettlement } from '../src/lib/terminalEveryTick.ts';
 import { CloudBotsManager } from './cloudBots.ts';
 import { TpTBotEngine } from './tptEngine.ts';
+import { AiClBotEngine } from './aiclEngine.ts';
 
 const DEFAULT_WS_APP_ID = '1089';
 const PAT_API_URL = 'https://api.derivws.com/trading/v1/options';
@@ -507,6 +508,7 @@ export class DerivBotEngine {
   private lastContractActivityAt = 0;
   public readonly cloudBots: CloudBotsManager;
   public readonly tpt: TpTBotEngine;
+  public readonly aicl: AiClBotEngine;
 
   constructor() {
     this.loadStrategies();
@@ -558,6 +560,20 @@ export class DerivBotEngine {
           .then(() => true)
           .catch(() => false),
     });
+    this.aicl = new AiClBotEngine({
+      onStateChange: (snapshot) => this.emit('aicl_state', snapshot),
+      getHostAccount: () => this.account,
+      getHostCredentials: () =>
+        this.credentials?.token
+          ? {
+              token: this.credentials.token,
+              authMode: this.credentials.authMode,
+              accountId: this.credentials.accountId,
+              appId: this.credentials.appId,
+            }
+          : null,
+      resetHostDemoAccount: () => this.topupVirtualAccount('primary'),
+    });
     this.startTickStream(this.tickMarket).catch(() => {});
     this.restorePersistedConnection().catch(() => {});
   }
@@ -600,6 +616,9 @@ export class DerivBotEngine {
   }
 
   private emit(event: string, payload: unknown): void {
+    if (event === 'account' && this.aicl) {
+      this.aicl.onHostAccountChanged();
+    }
     for (const fn of this.listeners) {
       try {
         fn(event, payload);
@@ -688,11 +707,13 @@ export class DerivBotEngine {
       positions: Array.from(this.positions.values()),
       cloudBots: this.cloudBots.getSnapshot(),
       tptState: this.tpt.getSnapshot(),
+      aiclState: this.aicl.getSnapshot(),
     };
   }
 
   public flushPersistence(): void {
     this.tpt.flushPersistence();
+    this.aicl.flushPersistence();
   }
 
   // ---------- Persistence for Connection, Settings & Strategies ----------
@@ -6659,22 +6680,138 @@ export class DerivBotEngine {
     return { contractId: cid, soldPrice, profit };
   }
 
-  async topupVirtualAccount(): Promise<{ balance: number; currency: string }> {
-    const useVirtual =
-      this.virtualAccount?.isVirtual && this.virtualConn?.isOpen()
-        ? this.virtualConn
-        : await this.ensureAccountConn();
-    const res = await useVirtual.request({ topup_virtual: 1 });
-    if (res.error) throw new Error(res.error.message || 'Virtual account top-up failed.');
-    const balance = Number(res.topup_virtual?.balance ?? 10000);
-    const currency = String(res.topup_virtual?.currency ?? this.account?.currency ?? 'USD');
-    if (useVirtual === this.accountConn && this.account) {
-      this.account = { ...this.account, balance, lastUpdated: nowIso() };
-      this.emit('account', this.account);
-    } else if (useVirtual === this.virtualConn && this.virtualAccount) {
-      this.virtualAccount = { ...this.virtualAccount, balance, lastUpdated: nowIso() };
-      this.emit('virtual_account', this.virtualAccount);
+  async topupVirtualAccount(
+    target: 'auto' | 'primary' | 'virtual' = 'auto'
+  ): Promise<{ balance: number; currency: string; loginId: string; target: 'primary' | 'virtual' }> {
+    let resolvedTarget: 'primary' | 'virtual';
+    if (target === 'primary') {
+      resolvedTarget = 'primary';
+    } else if (target === 'virtual') {
+      resolvedTarget = 'virtual';
+    } else {
+      resolvedTarget =
+        this.account?.isVirtual && this.credentials
+          ? 'primary'
+          : this.virtualAccount?.isVirtual && this.virtualCredentials
+          ? 'virtual'
+          : 'primary';
     }
-    return { balance, currency };
+
+    const isVirtualTarget = resolvedTarget === 'virtual';
+    const targetAccount = isVirtualTarget ? this.virtualAccount : this.account;
+    const targetCreds = isVirtualTarget ? this.virtualCredentials : this.credentials;
+
+    if (!targetAccount || !targetCreds?.token) {
+      throw new Error(
+        isVirtualTarget
+          ? 'No Virtual Demo account is connected.'
+          : 'No Deriv account is connected.'
+      );
+    }
+    if (!targetAccount.isVirtual) {
+      throw new Error('Only Deriv Demo accounts can have their balance reset.');
+    }
+
+    const conn = isVirtualTarget
+      ? await this.ensureVirtualConn()
+      : await this.ensureAccountConn();
+
+    let balance: number | null = null;
+    let currency = targetAccount.currency || 'USD';
+
+    if (targetCreds.authMode === 'pat') {
+      const accountId = targetCreds.accountId?.trim() || targetAccount.loginId;
+      if (!accountId) {
+        throw new Error('Deriv Demo Account ID is required to reset balance.');
+      }
+      const res = await fetch(
+        `${PAT_API_URL}/accounts/${encodeURIComponent(accountId)}/reset-demo-balance`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${targetCreds.token}`,
+            'Deriv-App-ID': targetCreds.appId || DEFAULT_PAT_APP_ID,
+          },
+          signal: AbortSignal.timeout(15_000),
+        }
+      );
+      if (!res.ok) {
+        let errMsg = `Deriv reset demo failed (${res.status}).`;
+        const txt = await res.text().catch(() => '');
+        if (txt) {
+          try {
+            const parsed: any = JSON.parse(txt);
+            errMsg =
+              parsed?.errors?.[0]?.message ||
+              parsed?.error?.message ||
+              parsed?.message ||
+              errMsg;
+          } catch {
+            errMsg = txt;
+          }
+        }
+        throw new Error(errMsg);
+      }
+
+      const balRes = await conn.request({ balance: 1 }).catch(() => null);
+      if (balRes && !balRes.error && balRes.balance) {
+        const parsedBal = Number(balRes.balance.balance);
+        if (Number.isFinite(parsedBal)) balance = parsedBal;
+        if (balRes.balance.currency) currency = String(balRes.balance.currency);
+      }
+      if (balance === null) balance = 10000;
+    } else {
+      const res = await conn.request({ topup_virtual: 1 });
+      if (res.error) {
+        throw new Error(res.error.message || 'Demo account reset failed.');
+      }
+      const rawBal = Number(res.topup_virtual?.balance);
+      if (Number.isFinite(rawBal)) {
+        balance = rawBal;
+      } else {
+        const balRes = await conn.request({ balance: 1 }).catch(() => null);
+        const fetchedBal = Number(balRes?.balance?.balance);
+        balance = Number.isFinite(fetchedBal) ? fetchedBal : 10000;
+      }
+      if (res.topup_virtual?.currency) {
+        currency = String(res.topup_virtual.currency);
+      }
+    }
+
+    if (isVirtualTarget && this.virtualAccount) {
+      this.virtualAccount = {
+        ...this.virtualAccount,
+        balance,
+        currency,
+        lastUpdated: nowIso(),
+      };
+      this.emit('virtual_account', this.virtualAccount);
+      this.tpt.syncAccountBalance('virtual', balance, currency);
+      this.addLog(
+        'info',
+        `Virtual Demo account (${this.virtualAccount.loginId}) reset to ${balance.toFixed(2)} ${currency}.`
+      );
+    } else if (!isVirtualTarget && this.account) {
+      this.account = {
+        ...this.account,
+        balance,
+        currency,
+        lastUpdated: nowIso(),
+      };
+      this.emit('account', this.account);
+      this.tpt.syncAccountBalance('primary', balance, currency);
+      this.aicl.syncHostAccountBalance(balance, currency);
+      this.addLog(
+        'info',
+        `Demo account (${this.account.loginId}) reset to ${balance.toFixed(2)} ${currency}.`
+      );
+    }
+
+    return {
+      balance,
+      currency,
+      loginId: targetAccount.loginId,
+      target: resolvedTarget,
+    };
   }
 }

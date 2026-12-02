@@ -10,6 +10,7 @@ import {
   ChevronUp,
   LogOut,
   RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
 import { AccountInfo, AuthMode, VirtualAccountInfo } from '../types';
 import { VirtualTokenSettings } from './VirtualTokenSettings';
@@ -24,6 +25,7 @@ interface TokenModalProps {
   onDisconnected: () => void;
   onVirtualUpdated: (v: VirtualAccountInfo | null) => void;
   onRefreshBalance: () => Promise<void>;
+  onResetDemoBalance?: () => Promise<{ balance: number; currency: string }>;
   sessionRunning: boolean;
 }
 
@@ -37,6 +39,7 @@ export const TokenModal: React.FC<TokenModalProps> = ({
   onDisconnected,
   onVirtualUpdated,
   onRefreshBalance,
+  onResetDemoBalance,
   sessionRunning,
 }) => {
   const [token, setToken] = useState('');
@@ -46,6 +49,11 @@ export const TokenModal: React.FC<TokenModalProps> = ({
   const [appId, setAppId] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [resettingDemo, setResettingDemo] = useState(false);
+  const [demoNotice, setDemoNotice] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -121,6 +129,30 @@ export const TokenModal: React.FC<TokenModalProps> = ({
     }
   };
 
+  const handleResetDemo = async () => {
+    if (!onResetDemoBalance || resettingDemo) return;
+    setResettingDemo(true);
+    setDemoNotice(null);
+    setError(null);
+    try {
+      const res = await onResetDemoBalance();
+      setDemoNotice({
+        tone: 'success',
+        text: `Deriv demo balance reset to ${res.balance.toLocaleString(undefined, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })} ${res.currency}.`,
+      });
+    } catch (err: any) {
+      setDemoNotice({
+        tone: 'error',
+        text: err?.message || 'Failed to reset Deriv demo balance.',
+      });
+    } finally {
+      setResettingDemo(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
@@ -184,12 +216,23 @@ export const TokenModal: React.FC<TokenModalProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {account.isVirtual && onResetDemoBalance && (
+                  <button
+                    type="button"
+                    onClick={handleResetDemo}
+                    disabled={loading || resettingDemo}
+                    className="flex items-center gap-1.5 rounded-lg bg-[#ff444f] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#e63a44] disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <RotateCcw className={`h-3.5 w-3.5 ${resettingDemo ? 'animate-spin' : ''}`} />
+                    <span>{resettingDemo ? 'Resetting...' : 'Reset Demo'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onRefreshBalance()}
-                  disabled={loading}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#1F2937] bg-[#111827] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-700 hover:bg-[#161E2E]"
+                  disabled={loading || resettingDemo}
+                  className="flex items-center gap-1.5 rounded-lg border border-[#1F2937] bg-[#111827] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-700 hover:bg-[#161E2E] whitespace-nowrap"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>Refresh Balance</span>
@@ -197,13 +240,25 @@ export const TokenModal: React.FC<TokenModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDisconnect}
-                  disabled={loading || sessionRunning}
-                  className="flex items-center gap-1.5 rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-1.5 text-xs font-medium text-red-400 transition-colors hover:bg-red-950/60 disabled:opacity-50"
+                  disabled={loading || resettingDemo || sessionRunning}
+                  className="flex items-center gap-1.5 rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-1.5 text-xs font-medium text-red-400 transition-colors hover:bg-red-950/60 disabled:opacity-50 whitespace-nowrap"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   <span>Disconnect</span>
                 </button>
               </div>
+
+              {demoNotice && (
+                <p
+                  className={`rounded-lg border px-3 py-2 text-xs ${
+                    demoNotice.tone === 'success'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-red-900/50 bg-red-950/30 text-red-300'
+                  }`}
+                >
+                  {demoNotice.text}
+                </p>
+              )}
             </div>
           )}
 

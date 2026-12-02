@@ -8,6 +8,7 @@ import {
   Trash2,
   CheckCircle2,
   ShieldCheck,
+  RotateCcw,
 } from 'lucide-react';
 import { AuthMode, VirtualAccountInfo } from '../types';
 
@@ -112,6 +113,29 @@ export const VirtualTokenSettings: React.FC<VirtualTokenSettingsProps> = ({
     }
   };
 
+  const handleResetVirtualDemo = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/account/topup-virtual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: 'virtual' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to reset Virtual demo balance.');
+      }
+      if (data.virtualAccount) {
+        onVirtualUpdated(data.virtualAccount);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Could not reset Virtual demo balance.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const isAutoBot = variant === 'autobot';
 
   return (
@@ -187,15 +211,28 @@ export const VirtualTokenSettings: React.FC<VirtualTokenSettingsProps> = ({
               <CheckCircle2 className="h-3 w-3 shrink-0" />
               <span>{virtualAccount.authMode === 'pat' ? 'PAT Connected' : 'API Token Connected'}</span>
             </span>
-            <button
-              type="button"
-              disabled={disabled || loading}
-              onClick={handleRemove}
-              className="flex items-center gap-1 rounded border border-red-900/50 bg-red-950/40 px-2 py-1 text-[10px] font-semibold text-red-300 hover:bg-red-900/50 disabled:opacity-50"
-            >
-              <Trash2 className="h-3 w-3" />
-              <span>{loading ? 'Removing...' : 'Remove Virtual Token'}</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              {virtualAccount.isVirtual && (
+                <button
+                  type="button"
+                  disabled={disabled || loading}
+                  onClick={handleResetVirtualDemo}
+                  className="flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 whitespace-nowrap"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Reset Demo</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={disabled || loading}
+                onClick={handleRemove}
+                className="flex items-center gap-1 rounded border border-red-900/50 bg-red-950/40 px-2 py-1 text-[10px] font-semibold text-red-300 hover:bg-red-900/50 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>{loading ? 'Working...' : 'Remove Virtual Token'}</span>
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

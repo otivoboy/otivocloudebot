@@ -442,12 +442,22 @@ app.post('/api/ai/bot-architect', async (req, res) => {
   }
 });
 
-app.post('/api/account/topup-virtual', async (_req, res) => {
+app.post('/api/account/topup-virtual', async (req, res) => {
   try {
-    const result = await engine.topupVirtualAccount();
-    res.json(result);
+    const rawTarget = req.body?.target;
+    const target =
+      rawTarget === 'primary' || rawTarget === 'virtual' || rawTarget === 'auto'
+        ? rawTarget
+        : 'auto';
+    const result = await engine.topupVirtualAccount(target);
+    const snap = engine.getSnapshot();
+    res.json({
+      ...result,
+      account: snap.account,
+      virtualAccount: snap.virtualAccount,
+    });
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || 'Demo topup failed.' });
+    res.status(400).json({ error: err?.message || 'Demo account reset failed.' });
   }
 });
 
@@ -800,6 +810,79 @@ app.post('/api/tpt/reset', (_req, res) => {
     res.json({ tptState });
   } catch (err: any) {
     res.status(400).json({ error: err?.message || 'Failed to reset TpT session.' });
+  }
+});
+
+// AI.CL Autonomous Strategy Tester & Trader Endpoints
+app.get('/api/aicl/state', (_req, res) => {
+  res.json({ aiclState: engine.aicl.getSnapshot() });
+});
+
+app.put('/api/aicl/config', (req, res) => {
+  try {
+    const aiclState = engine.aicl.updateConfig(req.body?.config ?? req.body ?? {});
+    res.json({ aiclState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to update AI.CL configuration.' });
+  }
+});
+
+app.post('/api/aicl/start', async (_req, res) => {
+  try {
+    const aiclState = await engine.aicl.start();
+    res.json({ aiclState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to start AI.CL engine.' });
+  }
+});
+
+app.post('/api/aicl/stop', (_req, res) => {
+  try {
+    const aiclState = engine.aicl.stop();
+    res.json({ aiclState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to stop AI.CL engine.' });
+  }
+});
+
+app.post('/api/aicl/reset', (_req, res) => {
+  try {
+    const aiclState = engine.aicl.resetSession();
+    res.json({ aiclState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to reset AI.CL session.' });
+  }
+});
+
+app.post('/api/aicl/calibrate-reset', async (_req, res) => {
+  try {
+    const aiclState = await engine.aicl.triggerManualDemoResetAndCalibrate();
+    res.json({ aiclState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to reset & calibrate demo account.' });
+  }
+});
+
+app.post('/api/aicl/generate-variants', (_req, res) => {
+  try {
+    const aiclState = engine.aicl.generateVariants();
+    res.json({ aiclState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to generate AI.CL variants.' });
+  }
+});
+
+app.post('/api/aicl/saved/remove', (req, res) => {
+  try {
+    const key = typeof req.body?.key === 'string' ? req.body.key : '';
+    if (!key) {
+      res.status(400).json({ error: 'Strategy key is required.' });
+      return;
+    }
+    const aiclState = engine.aicl.removeSavedBestStrategy(key);
+    res.json({ aiclState });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to remove saved strategy.' });
   }
 });
 

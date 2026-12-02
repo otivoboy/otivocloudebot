@@ -1,5 +1,6 @@
 import type { CloudBotsSnapshot } from './types/cloudBots';
 import type { TpTSnapshot } from './lib/tptEngineLogic.ts';
+import type { AiClSnapshot } from './lib/aiclEngineLogic.ts';
 import { DEFAULT_FIXED_MART_STAKES } from './lib/fixedMartingale.ts';
 
 export type AuthMode = 'api_token' | 'pat';
@@ -420,6 +421,7 @@ export interface AppSnapshot {
   positions?: OpenPosition[];
   cloudBots?: CloudBotsSnapshot;
   tptState?: TpTSnapshot;
+  aiclState?: AiClSnapshot;
 }
 
 export const DEFAULT_SETTINGS: BotSettings = {

@@ -29,6 +29,9 @@ const MetaTraderPage = lazy(() =>
 const TpTPage = lazy(() =>
   import('./pages/TpTPage').then((m) => ({ default: m.TpTPage }))
 );
+const AiClPage = lazy(() =>
+  import('./pages/AiClPage').then((m) => ({ default: m.AiClPage }))
+);
 import {
   AccountInfo,
   ActiveTrade,
@@ -50,6 +53,7 @@ import {
 } from './lib/tptEngineLogic';
 import { resolveTpTPreferredConfigForRunPanel } from './lib/tptCloudState';
 import { mapTpTSnapshotToRunPanelData } from './lib/tptRunPanelAdapter';
+import type { AiClSnapshot } from './lib/aiclEngineLogic';
 import type { CloudBotsSnapshot } from './types/cloudBots';
 
 type TerminalSubTab = 'terminal' | 'strategies' | 'ledger';
@@ -141,6 +145,7 @@ function getFallbackTpTSnapshot(): TpTSnapshot {
 const VALID_TABS: NavTab[] = [
   'terminal',
   'tpt',
+  'aicl',
   'autobot',
   'analysis',
   'builder',
@@ -260,6 +265,7 @@ export default function App() {
   const [lastClosedMtTrade, setLastClosedMtTrade] = useState<MtClosedTrade | null>(null);
   const [cloudBots, setCloudBots] = useState<CloudBotsSnapshot | null>(null);
   const [tptState, setTptState] = useState<TpTSnapshot | null>(null);
+  const [aiclState, setAiclState] = useState<AiClSnapshot | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
   const autoReconnectAttemptedRef = useRef(false);
@@ -472,6 +478,7 @@ export default function App() {
     if (snap.positions) setPositions(snap.positions);
     if (snap.cloudBots) setCloudBots(snap.cloudBots);
     if (snap.tptState) syncIncomingTpTState(snap.tptState);
+    if (snap.aiclState) setAiclState(snap.aiclState);
 
     // Only adopt server settings if client had no local saved settings yet
     if (
@@ -713,6 +720,17 @@ export default function App() {
       }
     });
 
+    es.addEventListener('aicl_state', (e) => {
+      try {
+        const nextAicl = JSON.parse((e as MessageEvent).data) as AiClSnapshot;
+        if (nextAicl) {
+          setAiclState(nextAicl);
+        }
+      } catch {
+        // ignore
+      }
+    });
+
     const syncSnapshot = () => {
       fetch('/api/snapshot')
         .then((r) => (r.ok ? r.json() : null))
@@ -751,7 +769,33 @@ export default function App() {
     const data = await res.json();
     if (res.ok && data.account) {
       setAccount(data.account);
+    } else if (!res.ok) {
+      throw new Error(data?.error || 'Could not refresh balance.');
     }
+  };
+
+  const handleResetDemoBalance = async (
+    target: 'primary' | 'virtual' = 'primary'
+  ): Promise<{ balance: number; currency: string }> => {
+    const res = await fetch('/api/account/topup-virtual', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Failed to reset Deriv demo balance.');
+    }
+    if (data.account) {
+      setAccount(data.account);
+    }
+    if (data.virtualAccount !== undefined) {
+      handleVirtualUpdated(data.virtualAccount);
+    }
+    return {
+      balance: Number(data.balance ?? 10000),
+      currency: String(data.currency ?? account?.currency ?? 'USD'),
+    };
   };
 
   const handleMarketPreviewChange = async (market: string) => {
@@ -997,6 +1041,8 @@ export default function App() {
         onTabChange={setActiveTab}
         account={account}
         onOpenTokenModal={() => setTokenModalOpen(true)}
+        onRefreshBalance={handleRefreshBalance}
+        onResetDemoBalance={() => handleResetDemoBalance('primary')}
       />
 
       <div className="flex flex-1 min-h-0 w-full relative">
@@ -1169,6 +1215,14 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'aicl' && (
+              <AiClPage
+                aiclState={aiclState}
+                onStateUpdate={setAiclState}
+                onOpenTokenModal={() => setTokenModalOpen(true)}
+              />
+            )}
+
             {activeTab === 'autobot' && (
               <AutoBotPage
                 multiTicks={mergedMultiTicks}
@@ -1239,8 +1293,8 @@ export default function App() {
         </TabErrorBoundary>
         </main>
 
-        {/* Global Run Panel across non-builder pages (Full-height Docked Sidebar on lg+, Expandable Bottom Drawer on mobile) */}
-        {activeTab !== 'builder' && activeTab !== 'readybots' && (
+        {/* Global Run Panel across non-builder/readybots/aicl pages (Full-height Docked Sidebar on lg+, Expandable Bottom Drawer on mobile) */}
+        {activeTab !== 'builder' && activeTab !== 'readybots' && activeTab !== 'aicl' && (
           <RunPanel
             open={runPanelOpen}
             onToggleOpen={() => setRunPanelOpen(!runPanelOpen)}
@@ -1278,6 +1332,7 @@ export default function App() {
         onDisconnected={() => setAccount(null)}
         onVirtualUpdated={handleVirtualUpdated}
         onRefreshBalance={handleRefreshBalance}
+        onResetDemoBalance={() => handleResetDemoBalance('primary')}
         sessionRunning={
           session.status === 'running' || session.status === 'stopping'
         }

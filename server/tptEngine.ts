@@ -1069,6 +1069,23 @@ export class TpTBotEngine {
     }
   }
 
+  syncAccountBalance(target: 'primary' | 'virtual', balance: number, currency?: string): void {
+    if (!Number.isFinite(balance)) return;
+    let changed = false;
+    if (target === 'primary' && this.connectionSource === 'synced') {
+      this.balance = balance;
+      if (currency) this.currency = currency;
+      changed = true;
+    } else if (target === 'virtual') {
+      this.virtualBalance = balance;
+      if (currency) this.virtualCurrency = currency;
+      changed = true;
+    }
+    if (changed) {
+      this.emitState();
+    }
+  }
+
   async clearSyncedAccount(): Promise<void> {
     if (this.connectionSource !== 'synced') return;
     this.pendingAutoResumeFromHost = false;

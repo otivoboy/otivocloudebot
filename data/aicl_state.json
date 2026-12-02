@@ -1,0 +1,1019 @@
+{
+  "version": 1,
+  "config": {
+    "markets": [
+      "R_10",
+      "R_25",
+      "R_50",
+      "R_75",
+      "R_100",
+      "1HZ10V",
+      "1HZ25V",
+      "1HZ50V",
+      "1HZ75V",
+      "1HZ100V"
+    ],
+    "autoScanAllMarkets": false,
+    "strategyFocusEnabled": false,
+    "strategyFocus": "DIGITDIFF",
+    "differsAutoStake": true,
+    "demoCapitalTargetEnabled": true,
+    "demoCapitalTarget": 30,
+    "minTradesBeforeRanking": 100,
+    "retestTradesRequired": 25,
+    "minSavedWinRatePct": 75,
+    "stoplossPctOfSeriesBalance": 25,
+    "maxStoplossStrikes": 3,
+    "dailyLossLimitPct": 30,
+    "dailyProfitTarget": 0,
+    "hybridMartingaleMultiplier": 2.1,
+    "differsMartingaleMultiplier": 13,
+    "riskCapPctOfSeriesBalance": 100,
+    "maxStakeUser": 250,
+    "cooldownTicksAfterAbort": 20,
+    "activeStrategyCap": 60,
+    "tradesPerRotation": 25,
+    "maxTickAgeMs": 5000,
+    "pinnedStrategyId": null,
+    "pinnedMarket": null
+  },
+  "strategies": [
+    {
+      "id": "H1a",
+      "name": "EO ⇄ RF Alternator (Less Frequent Parity)",
+      "description": "Starts on Even/Odd picking the less frequent parity over last N ticks; switches to Rise/Fall on loss with ×2.1 martingale.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H1b",
+      "name": "EO ⇄ RF Alternator (More Frequent Parity)",
+      "description": "Starts on Even/Odd picking the more frequent parity over last N ticks; switches to Rise/Fall on loss with ×2.1 martingale.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H1c",
+      "name": "EO ⇄ RF Alternator (Momentum Continue)",
+      "description": "Trades Rise/Fall continuing the last tick direction; switches to Even/Odd on loss with ×2.1 martingale.",
+      "family": "HYBRID",
+      "defaultContractType": "CALL",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "H1c",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H1d",
+      "name": "EO ⇄ RF Alternator (Mean Reversion)",
+      "description": "Trades Rise/Fall reversing the last tick move; switches to Even/Odd on loss with ×2.1 martingale.",
+      "family": "HYBRID",
+      "defaultContractType": "PUT",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "H1d",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H2a",
+      "name": "Over 4 / Under 5 Alternator (Toggle)",
+      "description": "Alternates between Over 4 and Under 5 on every loss with ×2.1 martingale; resets on win.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITOVER",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "H2a",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H2b",
+      "name": "Over 4 / Under 5 (Under-Represented Zone)",
+      "description": "Picks whichever zone (0–4 vs 5–9) appeared less in last N ticks; alternates on loss with ×2.1 martingale.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITUNDER",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "H2b",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H2c",
+      "name": "Over 4 / Under 5 (Last-2-Ticks Zone)",
+      "description": "Enters Over 4 or Under 5 matching the zone of the last 2 consecutive ticks; alternates on loss with ×2.1 martingale.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITOVER",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "H2c",
+        "windowN": 20,
+        "waitTouches": 2,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H3",
+      "name": "Dual Hybrid 4-Way Rotation",
+      "description": "Rotates through Even/Odd, Rise/Fall, Over 4, and Under 5 on loss with ×2.1 martingale; resets on win.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "H3",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF1",
+      "name": "Least-Appeared Digit (Immediate)",
+      "description": "Counts last digits over last N ticks and trades Digit Differs immediately on the least-appeared digit.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF2",
+      "name": "Wait For Least Digit To Touch",
+      "description": "Finds least-appeared digit over last N ticks, waits until it appears on latest tick, then trades Digit Differs on it.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF2",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF3",
+      "name": "Double-Touch Under 5",
+      "description": "Trades Digit Differs when the least-appeared digit is < 5 and appeared at least twice in last 10 ticks.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF3",
+        "windowN": 20,
+        "waitTouches": 2,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF4",
+      "name": "Cold Digit Cooling (Gap >= 15)",
+      "description": "Selects the digit with the longest absence streak (>= 15 ticks without appearing) and trades Digit Differs.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF4",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF5",
+      "name": "Hot Digit Exhaustion",
+      "description": "Tracks the highest-frequency digit over last N ticks and trades Digit Differs after it appears 2 times in a row.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF5",
+        "windowN": 20,
+        "waitTouches": 2,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF6",
+      "name": "Gap-Then-Hit Trigger",
+      "description": "Finds a digit absent >= 20 ticks, waits for it to hit once, then trades Digit Differs on it 1 tick later.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF6",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 20,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF7",
+      "name": "Streak Break (Repeated Digit)",
+      "description": "Waits until any digit repeats 2 ticks in a row and trades Digit Differs on that repeated digit.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF7",
+        "windowN": 20,
+        "waitTouches": 2,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF8",
+      "name": "Bottom-3 Digit Rotation",
+      "description": "Ranks the 3 least-appeared digits over last N ticks and trades Digit Differs whenever one appears on the latest tick.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF8",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF9",
+      "name": "Even-Zone Filter (Last 3 >= 5)",
+      "description": "Same selection as DF1 (least-appeared digit), gated to enter only when the last 3 ticks have digits >= 5.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF9",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "high_zone"
+      }
+    },
+    {
+      "id": "DF10",
+      "name": "Low-Digit Guard (2–8, Unique 5)",
+      "description": "Wait for least digit (restricted to 2–8) to touch, requiring no repeated digits in the last 5 ticks.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": true,
+      "createdAt": "2026-12-01T00:00:00.000Z",
+      "rule": {
+        "baseRule": "DF10",
+        "windowN": 20,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "no_repeat_5"
+      }
+    },
+    {
+      "id": "DF11",
+      "name": "Least-Digit N=10",
+      "description": "Least-Digit (N=10, gap>=15, touches=1) with raw window.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H4",
+      "name": "EO-RF Minor-Parity N=10",
+      "description": "EO-RF Minor-Parity (N=10) with raw window and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF12",
+      "name": "Least-Digit N=10 + calm-tick filter",
+      "description": "Least-Digit (N=10, gap>=15, touches=1) with calm-tick filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "H5",
+      "name": "EO-RF Minor-Parity N=10 + calm-tick filter",
+      "description": "EO-RF Minor-Parity (N=10) with calm-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "DF13",
+      "name": "Least-Digit N=10 + volatile-tick filter",
+      "description": "Least-Digit (N=10, gap>=15, touches=1) with volatile-tick filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "H6",
+      "name": "EO-RF Minor-Parity N=10 + volatile-tick filter",
+      "description": "EO-RF Minor-Parity (N=10) with volatile-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "DF14",
+      "name": "Least-Digit N=10 + high-digit (>=5) guard",
+      "description": "Least-Digit (N=10, gap>=15, touches=1) with high-digit (>=5) guard.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "high_zone"
+      }
+    },
+    {
+      "id": "H7",
+      "name": "EO-RF Minor-Parity N=50",
+      "description": "EO-RF Minor-Parity (N=50) with raw window and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF15",
+      "name": "Least-Digit N=10 + mid-digit (2-8) guard",
+      "description": "Least-Digit (N=10, gap>=15, touches=1) with mid-digit (2-8) guard.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "mid_digits"
+      }
+    },
+    {
+      "id": "H8",
+      "name": "EO-RF Minor-Parity N=50 + calm-tick filter",
+      "description": "EO-RF Minor-Parity (N=50) with calm-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "DF16",
+      "name": "Least-Digit N=10 + 5-tick no-repeat filter",
+      "description": "Least-Digit (N=10, gap>=15, touches=1) with 5-tick no-repeat filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "no_repeat_5"
+      }
+    },
+    {
+      "id": "H9",
+      "name": "EO-RF Minor-Parity N=50 + volatile-tick filter",
+      "description": "EO-RF Minor-Parity (N=50) with volatile-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "DF17",
+      "name": "Least-Digit N=50",
+      "description": "Least-Digit (N=50, gap>=15, touches=1) with raw window.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H10",
+      "name": "EO-RF Minor-Parity N=100",
+      "description": "EO-RF Minor-Parity (N=100) with raw window and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF18",
+      "name": "Least-Digit N=50 + calm-tick filter",
+      "description": "Least-Digit (N=50, gap>=15, touches=1) with calm-tick filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "H11",
+      "name": "EO-RF Minor-Parity N=100 + calm-tick filter",
+      "description": "EO-RF Minor-Parity (N=100) with calm-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "DF19",
+      "name": "Least-Digit N=50 + volatile-tick filter",
+      "description": "Least-Digit (N=50, gap>=15, touches=1) with volatile-tick filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "H12",
+      "name": "EO-RF Minor-Parity N=100 + volatile-tick filter",
+      "description": "EO-RF Minor-Parity (N=100) with volatile-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1a",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "DF20",
+      "name": "Least-Digit N=50 + high-digit (>=5) guard",
+      "description": "Least-Digit (N=50, gap>=15, touches=1) with high-digit (>=5) guard.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "high_zone"
+      }
+    },
+    {
+      "id": "H13",
+      "name": "EO-RF Major-Parity N=10",
+      "description": "EO-RF Major-Parity (N=10) with raw window and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF21",
+      "name": "Least-Digit N=50 + mid-digit (2-8) guard",
+      "description": "Least-Digit (N=50, gap>=15, touches=1) with mid-digit (2-8) guard.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "mid_digits"
+      }
+    },
+    {
+      "id": "H14",
+      "name": "EO-RF Major-Parity N=10 + calm-tick filter",
+      "description": "EO-RF Major-Parity (N=10) with calm-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "DF22",
+      "name": "Least-Digit N=50 + 5-tick no-repeat filter",
+      "description": "Least-Digit (N=50, gap>=15, touches=1) with 5-tick no-repeat filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "no_repeat_5"
+      }
+    },
+    {
+      "id": "H15",
+      "name": "EO-RF Major-Parity N=10 + volatile-tick filter",
+      "description": "EO-RF Major-Parity (N=10) with volatile-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "DF23",
+      "name": "Least-Digit N=100",
+      "description": "Least-Digit (N=100, gap>=15, touches=1) with raw window.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H16",
+      "name": "EO-RF Major-Parity N=50",
+      "description": "EO-RF Major-Parity (N=50) with raw window and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF24",
+      "name": "Least-Digit N=100 + calm-tick filter",
+      "description": "Least-Digit (N=100, gap>=15, touches=1) with calm-tick filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "H17",
+      "name": "EO-RF Major-Parity N=50 + calm-tick filter",
+      "description": "EO-RF Major-Parity (N=50) with calm-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "DF25",
+      "name": "Least-Digit N=100 + volatile-tick filter",
+      "description": "Least-Digit (N=100, gap>=15, touches=1) with volatile-tick filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "H18",
+      "name": "EO-RF Major-Parity N=50 + volatile-tick filter",
+      "description": "EO-RF Major-Parity (N=50) with volatile-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 50,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "DF26",
+      "name": "Least-Digit N=100 + high-digit (>=5) guard",
+      "description": "Least-Digit (N=100, gap>=15, touches=1) with high-digit (>=5) guard.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "high_zone"
+      }
+    },
+    {
+      "id": "H19",
+      "name": "EO-RF Major-Parity N=100",
+      "description": "EO-RF Major-Parity (N=100) with raw window and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF27",
+      "name": "Least-Digit N=100 + mid-digit (2-8) guard",
+      "description": "Least-Digit (N=100, gap>=15, touches=1) with mid-digit (2-8) guard.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "mid_digits"
+      }
+    },
+    {
+      "id": "H20",
+      "name": "EO-RF Major-Parity N=100 + calm-tick filter",
+      "description": "EO-RF Major-Parity (N=100) with calm-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "DF28",
+      "name": "Least-Digit N=100 + 5-tick no-repeat filter",
+      "description": "Least-Digit (N=100, gap>=15, touches=1) with 5-tick no-repeat filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "no_repeat_5"
+      }
+    },
+    {
+      "id": "H21",
+      "name": "EO-RF Major-Parity N=100 + volatile-tick filter",
+      "description": "EO-RF Major-Parity (N=100) with volatile-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "DIGITEVEN",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1b",
+        "windowN": 100,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "DF29",
+      "name": "Least-Digit N=200",
+      "description": "Least-Digit (N=200, gap>=15, touches=1) with raw window.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 200,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "H22",
+      "name": "EO-RF Momentum N=10",
+      "description": "EO-RF Momentum (N=10) with raw window and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "CALL",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1c",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "none"
+      }
+    },
+    {
+      "id": "DF30",
+      "name": "Least-Digit N=200 + calm-tick filter",
+      "description": "Least-Digit (N=200, gap>=15, touches=1) with calm-tick filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 200,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "H23",
+      "name": "EO-RF Momentum N=10 + calm-tick filter",
+      "description": "EO-RF Momentum (N=10) with calm-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "CALL",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1c",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "calm"
+      }
+    },
+    {
+      "id": "DF31",
+      "name": "Least-Digit N=200 + volatile-tick filter",
+      "description": "Least-Digit (N=200, gap>=15, touches=1) with volatile-tick filter.",
+      "family": "DIGITDIFF",
+      "defaultContractType": "DIGITDIFF",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "DF1",
+        "windowN": 200,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    },
+    {
+      "id": "H24",
+      "name": "EO-RF Momentum N=10 + volatile-tick filter",
+      "description": "EO-RF Momentum (N=10) with volatile-tick filter and ×2.1 alternation.",
+      "family": "HYBRID",
+      "defaultContractType": "CALL",
+      "isBuiltIn": false,
+      "createdAt": "2026-12-02T18:02:24.521Z",
+      "rule": {
+        "baseRule": "H1c",
+        "windowN": 10,
+        "waitTouches": 1,
+        "gapThreshold": 15,
+        "filter": "volatile"
+      }
+    }
+  ],
+  "records": [],
+  "multiMarketRollups": [],
+  "savedBestStrategies": [],
+  "disqualified": [],
+  "permanentlyBlacklistedIds": [],
+  "strategyStates": {},
+  "events": [],
+  "sessionStartingBalance": 9998.36,
+  "sessionPnl": 0,
+  "sessionMaxDrawdown": 0,
+  "sessionPeakEquity": 0,
+  "activeStrategyId": "DF1",
+  "activeMarket": "R_100",
+  "schedulerCursor": 0,
+  "calibrationCycleCalibrated": false,
+  "calibrationResetCount": 0,
+  "calibrationBurnTradesCount": 0
+}
